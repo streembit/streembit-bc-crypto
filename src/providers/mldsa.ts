@@ -3,7 +3,7 @@
  * common lives here; a class per parameter set (./mldsa65) extends it with its scheme name and its sizes.
  *
  * One entry in a public key and one in a signature. The secret is the 32-byte seed of the key
- * generation, written as 64 lower-case hex characters, whatever the parameter set.
+ * generation, written in Base32, whatever the parameter set.
  */
 
 import type { PublicKey, Secret, KeyPair, Signature } from '../types';
@@ -11,7 +11,7 @@ import { SchemeProvider, notImplemented } from '../provider';
 
 export abstract class MlDsaProvider extends SchemeProvider {
     readonly entries = 1;
-    readonly secretLength = 64;
+    readonly secretLength = 32;
 
     /** The number of bytes of a signature of the parameter set */
     abstract readonly signatureLength: number;

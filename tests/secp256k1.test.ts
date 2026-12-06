@@ -2,7 +2,8 @@
  * The provider of the scheme 'secp256k1' against the key vectors of the Streembit hybrid signature and address
  * specification (sections 9.2 and 9.3, the secp256k1 keys of its test mnemonic) and against implementations
  * that share no code with src/: the bip32 library for the derivation, tiny-secp256k1 for the keys and the
- * ECDSA signatures, node:crypto for SHA-256.
+ * ECDSA signatures, node:crypto for SHA-256, and a Base32 written out below. The provider verifies through
+ * node:crypto; its answers are compared with tiny-secp256k1 and with the JavaScript library @noble/curves.
  *
  *   npm test
  *
@@ -14,6 +15,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { BIP32Factory } from 'bip32';
 import * as ecc from 'tiny-secp256k1';
+import { secp256k1 as noble } from '@noble/curves/secp256k1.js';
 
 import { getCrypto, SCHEME_SECP256K1, SCHEME_SECP256K1_MLDSA65 } from '../src';
 import type { KeyPair, PublicKey, Secret, Signature } from '../src';
@@ -35,13 +37,33 @@ const seed = Buffer.from(SPEC.seed, 'hex');
 /** The bytes to sign: any bytes, here a text */
 const DATA = Buffer.from('the bytes of a file, a message or a transaction', 'utf8');
 const sha256 = (data: Uint8Array): Buffer => createHash('sha256').update(data).digest();
-const base64OfHex = (hex: string): string => Buffer.from(hex, 'hex').toString('base64');
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+/** Base32 of RFC 4648 in upper case, without padding */
+function b32(bytes: Uint8Array): string {
+    let bits = '';
+    for (const byte of bytes) bits += byte.toString(2).padStart(8, '0');
+    let out = '';
+    for (let i = 0; i < bits.length; i += 5) out += BASE32[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)];
+    return out;
+}
+
+/** The bytes of a Base32 text */
+function unb32(text: string): Buffer {
+    let bits = '';
+    for (const char of text) bits += BASE32.indexOf(char).toString(2).padStart(5, '0');
+    const bytes = Buffer.alloc(Math.floor(bits.length / 8));
+    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+    return bytes;
+}
+
+const base32OfHex = (hex: string): string => b32(Buffer.from(hex, 'hex'));
 
 /** The secret and the key pair of the specification's account 0, index 0 */
-const SECRET: Secret = { keysecret: SPEC.accounts[0].privateKey, scheme: SCHEME_SECP256K1 };
+const SECRET: Secret = { keysecret: base32OfHex(SPEC.accounts[0].privateKey), scheme: SCHEME_SECP256K1 };
 const PAIR: KeyPair = crypto256k1.keyPairOf(SECRET);
 const KEY: PublicKey = { publickey: PAIR.publickey, scheme: SCHEME_SECP256K1 };
-const OTHER: KeyPair = crypto256k1.keyPairOf({ keysecret: SPEC.accounts[1].privateKey, scheme: SCHEME_SECP256K1 });
+const OTHER: KeyPair = crypto256k1.keyPairOf({ keysecret: base32OfHex(SPEC.accounts[1].privateKey), scheme: SCHEME_SECP256K1 });
 
 function pad32(part: Buffer): Buffer {
     const trimmed = part[0] === 0 && part.length > 32 ? part.subarray(1) : part;
@@ -69,39 +91,49 @@ function derOf(r: Buffer, s: Buffer): Buffer {
     return Buffer.concat([Buffer.from([0x30, body.length]), body]);
 }
 
-/** tiny-secp256k1 verifies the Base64 DER signature over SHA-256 of the data with the Base64 key */
-function tinyVerifies(data: Uint8Array, signatureBase64: string, publicKeyBase64: string): boolean {
-    const { r, s } = derParts(Buffer.from(signatureBase64, 'base64'));
-    return ecc.verify(sha256(data), Buffer.from(publicKeyBase64, 'base64'), Buffer.concat([r, s]));
+/** tiny-secp256k1 verifies the Base32 DER signature over SHA-256 of the data with the Base32 key */
+function tinyVerifies(data: Uint8Array, signatureBase32: string, publicKeyBase32: string): boolean {
+    const { r, s } = derParts(unb32(signatureBase32));
+    return ecc.verify(sha256(data), unb32(publicKeyBase32), Buffer.concat([r, s]));
 }
 
-/** tiny-secp256k1 signs SHA-256 of the data (low-S); the DER signature in Base64 */
+/** tiny-secp256k1 signs SHA-256 of the data (low-S); the DER signature in Base32 */
 function tinySigns(data: Uint8Array, privateKeyHex: string): string {
     const compact = Buffer.from(ecc.sign(sha256(data), Buffer.from(privateKeyHex, 'hex')));
-    return derOf(compact.subarray(0, 32), compact.subarray(32, 64)).toString('base64');
+    return b32(derOf(compact.subarray(0, 32), compact.subarray(32, 64)));
+}
+
+/** @noble/curves verifies the Base32 DER signature (strict DER, low-S) over SHA-256 of the data with the Base32 key */
+function nobleVerifies(data: Uint8Array, signatureBase32: string, publicKeyBase32: string): boolean {
+    try {
+        return noble.verify(unb32(signatureBase32), sha256(data), unb32(publicKeyBase32), { prehash: false, format: 'der', lowS: true });
+    } catch {
+        return false;
+    }
 }
 
 /** The same signature with s replaced by n - s: valid ECDSA in its high-S spelling */
-function highS(signatureBase64: string): string {
+function highS(signatureBase32: string): string {
     const n = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
-    const { r, s } = derParts(Buffer.from(signatureBase64, 'base64'));
+    const { r, s } = derParts(unb32(signatureBase32));
     const flipped = Buffer.from((n - BigInt('0x' + s.toString('hex'))).toString(16).padStart(64, '0'), 'hex');
-    return derOf(r, flipped).toString('base64');
+    return b32(derOf(r, flipped));
 }
 
 describe('secp256k1 provider: keys', () => {
     it('is the provider of the scheme, with its sizes', async () => {
         assert.equal(crypto256k1.scheme, SCHEME_SECP256K1);
-        assert.deepEqual([crypto256k1.entries, crypto256k1.secretLength, crypto256k1.publicKeyLength], [1, 64, 33]);
+        assert.deepEqual([crypto256k1.entries, crypto256k1.secretLength, crypto256k1.publicKeyLength], [1, 32, 33]);
     });
 
     it('derives the secp256k1 keys of the specification from the seed of its test mnemonic', async () => {
         for (const spec of SPEC.accounts) {
             const secret = crypto256k1.deriveSecret(seed, COIN_TYPE, spec.account, spec.index);
-            assert.deepEqual(secret, { keysecret: spec.privateKey, scheme: SCHEME_SECP256K1 });
+            assert.deepEqual(secret, { keysecret: base32OfHex(spec.privateKey), scheme: SCHEME_SECP256K1 });
+            assert.equal(secret.keysecret.length, 52);
             const pair = crypto256k1.keyPairOf(secret);
-            assert.deepEqual(pair, { keysecret: spec.privateKey, publickey: [base64OfHex(spec.publicKey)], scheme: SCHEME_SECP256K1 });
-            assert.equal(pair.publickey[0].length, 44);
+            assert.deepEqual(pair, { keysecret: base32OfHex(spec.privateKey), publickey: [base32OfHex(spec.publicKey)], scheme: SCHEME_SECP256K1 });
+            assert.equal(pair.publickey[0].length, 53);
             assert.equal(Buffer.from(crypto256k1.publicKeyBytes(pair)).toString('hex'), spec.publicKey);
         }
     });
@@ -112,8 +144,8 @@ describe('secp256k1 provider: keys', () => {
         for (const [coin, account, index] of [[COIN_TYPE, 0, 0], [COIN_TYPE, 3, 7], [1, 0, 2]]) {
             const node = root.derivePath(`m/44'/${coin}'/${account}'/0/${index}`);
             const secret = crypto256k1.deriveSecret(fresh, coin, account, index);
-            assert.equal(secret.keysecret, Buffer.from(node.privateKey!).toString('hex'));
-            assert.equal(crypto256k1.keyPairOf(secret).publickey[0], Buffer.from(node.publicKey).toString('base64'));
+            assert.equal(secret.keysecret, b32(node.privateKey!));
+            assert.equal(crypto256k1.keyPairOf(secret).publickey[0], b32(node.publicKey));
         }
         assert.notEqual(crypto256k1.deriveSecret(fresh, COIN_TYPE, 0, 0).keysecret, crypto256k1.deriveSecret(fresh, COIN_TYPE, 0, 1).keysecret);
         assert.throws(() => crypto256k1.deriveSecret(fresh, COIN_TYPE, -1, 0), /non-negative integers/);
@@ -125,40 +157,43 @@ describe('secp256k1 provider: keys', () => {
         const pair = crypto256k1.createKeyPair();
         assert.deepEqual(Object.keys(pair).sort(), ['keysecret', 'publickey', 'scheme']);
         assert.equal(pair.scheme, SCHEME_SECP256K1);
-        assert.match(pair.keysecret, /^[0-9a-f]{64}$/);
+        assert.match(pair.keysecret, /^[A-Z2-7]{52}$/);
         assert.equal(pair.publickey.length, 1);
-        assert.ok(ecc.isPoint(Buffer.from(pair.publickey[0], 'base64')));
-        assert.equal(Buffer.from(ecc.pointFromScalar(Buffer.from(pair.keysecret, 'hex'), true)!).toString('base64'), pair.publickey[0]);
+        assert.ok(ecc.isPoint(unb32(pair.publickey[0])));
+        assert.equal(b32(ecc.pointFromScalar(unb32(pair.keysecret), true)!), pair.publickey[0]);
         assert.ok(crypto256k1.isPublicKey(pair));
         assert.ok(crypto256k1.isKeyPair(pair));
         assert.notEqual(crypto256k1.createKeyPair().keysecret, pair.keysecret);
     });
 
     it('keyPairOf refuses a secret of another scheme or another form', async () => {
-        const key = SPEC.accounts[0].privateKey;
+        const key = SECRET.keysecret;
         assert.throws(() => crypto256k1.keyPairOf({ keysecret: key, scheme: SCHEME_SECP256K1_MLDSA65 }), /not of the scheme secp256k1/);
-        assert.throws(() => crypto256k1.keyPairOf({ keysecret: key.toUpperCase(), scheme: SCHEME_SECP256K1 }), /64 lower-case hex/);
-        assert.throws(() => crypto256k1.keyPairOf({ keysecret: key.slice(2), scheme: SCHEME_SECP256K1 }), /64 lower-case hex/);
-        assert.throws(() => crypto256k1.keyPairOf({ keysecret: key + key, scheme: SCHEME_SECP256K1 }), /64 lower-case hex/);
-        assert.throws(() => crypto256k1.keyPairOf({ keysecret: '00'.repeat(32), scheme: SCHEME_SECP256K1 }), 'zero is no private key');
+        assert.throws(() => crypto256k1.keyPairOf({ keysecret: key.toLowerCase(), scheme: SCHEME_SECP256K1 }), /Base32 of its 32 bytes/);
+        assert.throws(() => crypto256k1.keyPairOf({ keysecret: SPEC.accounts[0].privateKey, scheme: SCHEME_SECP256K1 }), /Base32 of its 32 bytes/, 'the secret in hex');
+        assert.throws(() => crypto256k1.keyPairOf({ keysecret: b32(unb32(key).subarray(1)), scheme: SCHEME_SECP256K1 }), /Base32 of its 32 bytes/);
+        assert.throws(() => crypto256k1.keyPairOf({ keysecret: b32(Buffer.concat([unb32(key), unb32(key)])), scheme: SCHEME_SECP256K1 }), /Base32 of its 32 bytes/);
+        assert.throws(() => crypto256k1.keyPairOf({ keysecret: b32(Buffer.alloc(32)), scheme: SCHEME_SECP256K1 }), 'zero is no private key');
         assert.throws(() => crypto256k1.keyPairOf(undefined as unknown as Secret));
     });
 
-    it('isPublicKey: one entry, Base64 as written by the package, 33 bytes, a point on the curve', async () => {
+    it('isPublicKey: one entry, Base32 as written by the package, 33 bytes, a point on the curve', async () => {
         assert.ok(crypto256k1.isPublicKey(KEY));
         assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [SPEC.accounts[0].publicKey] }), 'the key in hex');
-        // a key whose Base64 text has '+' or '/': the same bytes in the URL-safe alphabet are another spelling
-        let withSymbols = crypto256k1.createKeyPair();
-        while (!/[+/]/.test(withSymbols.publickey[0])) withSymbols = crypto256k1.createKeyPair();
-        const urlSafe = withSymbols.publickey[0].replace(/\+/g, '-').replace(/\//g, '_');
-        assert.ok(Buffer.from(urlSafe, 'base64url').equals(Buffer.from(withSymbols.publickey[0], 'base64')));
-        assert.ok(crypto256k1.isPublicKey(withSymbols));
-        assert.ok(!crypto256k1.isPublicKey({ ...withSymbols, publickey: [urlSafe] }), 'the URL-safe alphabet');
+        assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [Buffer.from(SPEC.accounts[0].publicKey, 'hex').toString('base64')] }), 'the key in Base64');
+        // other spellings of the same bytes
+        assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [KEY.publickey[0].toLowerCase()] }), 'lower case');
+        assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [`${KEY.publickey[0]}===`] }), 'with padding');
+        assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [`${KEY.publickey[0]}A`] }), 'a character too many');
+        const last = KEY.publickey[0].slice(-1);
+        const otherBits = BASE32[BASE32.indexOf(last) ^ 1];
+        assert.ok(unb32(KEY.publickey[0].slice(0, -1) + otherBits).equals(unb32(KEY.publickey[0])));
+        assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [KEY.publickey[0].slice(0, -1) + otherBits] }), 'unused bits that are not zero');
         assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [` ${KEY.publickey[0]}`] }), 'a leading space');
         assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [KEY.publickey[0], KEY.publickey[0]] }), 'two entries');
         assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [] }), 'no entry');
         assert.ok(!crypto256k1.isPublicKey({ ...KEY, scheme: SCHEME_SECP256K1_MLDSA65 }), 'another scheme');
-        assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [Buffer.from(SPEC.accounts[0].publicKey.slice(2), 'hex').toString('base64')] }), '32 bytes');
+        assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [base32OfHex(SPEC.accounts[0].publicKey.slice(2))] }), '32 bytes');
         assert.ok(!crypto256k1.isPublicKey(undefined as unknown as PublicKey));
 
         // 33 bytes with the prefix of a compressed key that are not a point on the curve, as tiny-secp256k1 says too
@@ -168,10 +203,10 @@ describe('secp256k1 provider: keys', () => {
             if (!ecc.isPoint(notAPoint)) break;
         }
         assert.ok(!ecc.isPoint(notAPoint));
-        assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [notAPoint.toString('base64')] }), 'not a point on the curve');
+        assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [b32(notAPoint)] }), 'not a point on the curve');
         // the uncompressed form of a valid key is not the written form
         const uncompressed = Buffer.from(ecc.pointCompress(Buffer.from(SPEC.accounts[0].publicKey, 'hex'), false));
-        assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [uncompressed.toString('base64')] }), 'the uncompressed key');
+        assert.ok(!crypto256k1.isPublicKey({ ...KEY, publickey: [b32(uncompressed)] }), 'the uncompressed key');
     });
 
     it('the public key bytes, and back', async () => {
@@ -183,24 +218,12 @@ describe('secp256k1 provider: keys', () => {
         assert.throws(() => crypto256k1.publicKeyFromBytes(bytes.subarray(1)), /Not the bytes of a public key/);
     });
 
-    it('the public key as one string is the Base64 of its bytes: for this scheme the same text as the entry', async () => {
-        const text = crypto256k1.encodePublicKey(KEY);
-        assert.equal(text, base64OfHex(SPEC.accounts[0].publicKey));
-        assert.equal(text, KEY.publickey[0]);
-        assert.equal(text.length, 44);
-        assert.deepEqual(crypto256k1.decodePublicKey(text), KEY);
-        assert.throws(() => crypto256k1.decodePublicKey(SPEC.accounts[0].publicKey), /must be the Base64 of its 33 bytes/, 'the key in hex');
-        assert.throws(() => crypto256k1.decodePublicKey(text.slice(0, 40)), /must be the Base64 of its 33 bytes/);
-        assert.throws(() => crypto256k1.decodePublicKey(`${text}\n`), /must be the Base64 of its 33 bytes/);
-        assert.throws(() => crypto256k1.decodePublicKey(''), /must be the Base64 of its 33 bytes/);
-    });
-
     it('isKeyPair: the secret belongs to the public key', async () => {
         assert.ok(crypto256k1.isKeyPair(PAIR));
         assert.ok(!crypto256k1.isKeyPair({ ...PAIR, keysecret: OTHER.keysecret }), 'the secret of another key');
         assert.ok(!crypto256k1.isKeyPair({ ...PAIR, publickey: OTHER.publickey }), 'the public key of another secret');
-        assert.ok(!crypto256k1.isKeyPair({ ...PAIR, keysecret: PAIR.keysecret.toUpperCase() }));
-        assert.ok(!crypto256k1.isKeyPair({ ...PAIR, keysecret: 'ff'.repeat(32) }), 'not a private key of the curve');
+        assert.ok(!crypto256k1.isKeyPair({ ...PAIR, keysecret: PAIR.keysecret.toLowerCase() }));
+        assert.ok(!crypto256k1.isKeyPair({ ...PAIR, keysecret: b32(Buffer.alloc(32, 0xff)) }), 'not a private key of the curve');
         assert.ok(!crypto256k1.isKeyPair({ ...PAIR, scheme: SCHEME_SECP256K1_MLDSA65 }));
     });
 });
@@ -211,8 +234,8 @@ describe('secp256k1 provider: sign and verify', () => {
         assert.deepEqual(Object.keys(signature), ['scheme', 'signature']);
         assert.equal(signature.scheme, SCHEME_SECP256K1);
         assert.equal(signature.signature.length, 1);
-        assert.equal(Buffer.from(signature.signature[0], 'base64').toString('base64'), signature.signature[0]);
-        assert.equal(Buffer.from(signature.signature[0], 'base64')[0], 0x30, 'DER');
+        assert.equal(b32(unb32(signature.signature[0])), signature.signature[0]);
+        assert.equal(unb32(signature.signature[0])[0], 0x30, 'DER');
         assert.ok(crypto256k1.verify(DATA, signature, KEY));
         // a key pair is a secret too
         assert.ok(crypto256k1.verify(DATA, await crypto256k1.sign(DATA, PAIR), PAIR));
@@ -230,11 +253,11 @@ describe('secp256k1 provider: sign and verify', () => {
         assert.notEqual(first.signature[0], second.signature[0]);
         assert.ok(crypto256k1.verify(DATA, second, KEY));
         const halfOrder = BigInt('0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0');
-        assert.ok(BigInt('0x' + derParts(Buffer.from(first.signature[0], 'base64')).s.toString('hex')) <= halfOrder);
+        assert.ok(BigInt('0x' + derParts(unb32(first.signature[0])).s.toString('hex')) <= halfOrder);
     });
 
     it('a signature made by tiny-secp256k1 verifies here', async () => {
-        const signature: Signature = { scheme: SCHEME_SECP256K1, signature: [tinySigns(DATA, SECRET.keysecret)] };
+        const signature: Signature = { scheme: SCHEME_SECP256K1, signature: [tinySigns(DATA, SPEC.accounts[0].privateKey)] };
         assert.ok(crypto256k1.verify(DATA, signature, KEY));
     });
 
@@ -245,9 +268,9 @@ describe('secp256k1 provider: sign and verify', () => {
         changed[0] ^= 0x01;
         assert.ok(!crypto256k1.verify(changed, signature, KEY));
         assert.ok(!crypto256k1.verify(DATA, signature, OTHER));
-        const bytes = Buffer.from(signature.signature[0], 'base64');
+        const bytes = unb32(signature.signature[0]);
         bytes[bytes.length - 1] ^= 0x01;
-        assert.ok(!crypto256k1.verify(DATA, { ...signature, signature: [bytes.toString('base64')] }, KEY));
+        assert.ok(!crypto256k1.verify(DATA, { ...signature, signature: [b32(bytes)] }, KEY));
         assert.ok(!crypto256k1.verify(DATA, await crypto256k1.sign(Buffer.from('other data'), SECRET), KEY));
     });
 
@@ -261,16 +284,13 @@ describe('secp256k1 provider: sign and verify', () => {
 
     it('verify rejects every other written form of a key or a signature', async () => {
         const signature = await crypto256k1.sign(DATA, SECRET);
-        const signatureHex = Buffer.from(signature.signature[0], 'base64').toString('hex');
-        assert.ok(!crypto256k1.verify(DATA, { ...signature, signature: [signatureHex] }, KEY), 'the signature in hex');
+        const signatureBytes = unb32(signature.signature[0]);
+        assert.ok(!crypto256k1.verify(DATA, { ...signature, signature: [signatureBytes.toString('hex')] }, KEY), 'the signature in hex');
+        assert.ok(!crypto256k1.verify(DATA, { ...signature, signature: [signatureBytes.toString('base64')] }, KEY), 'the signature in Base64');
         assert.ok(!crypto256k1.verify(DATA, signature, { ...KEY, publickey: [SPEC.accounts[0].publicKey] }), 'the key in hex');
-        // a signature whose Base64 text ends with padding: the same bytes without the padding are another spelling
-        let padded = await crypto256k1.sign(DATA, SECRET);
-        while (!padded.signature[0].endsWith('=')) padded = await crypto256k1.sign(DATA, SECRET);
-        const unpadded = padded.signature[0].replace(/=+$/, '');
-        assert.ok(Buffer.from(unpadded, 'base64').equals(Buffer.from(padded.signature[0], 'base64')));
-        assert.ok(crypto256k1.verify(DATA, padded, KEY));
-        assert.ok(!crypto256k1.verify(DATA, { ...padded, signature: [unpadded] }, KEY), 'the padding removed');
+        assert.ok(!crypto256k1.verify(DATA, { ...signature, signature: [signature.signature[0].toLowerCase()] }, KEY), 'lower case');
+        assert.ok(!crypto256k1.verify(DATA, signature, { ...KEY, publickey: [KEY.publickey[0].toLowerCase()] }), 'the key in lower case');
+        assert.ok(!crypto256k1.verify(DATA, { ...signature, signature: [`${signature.signature[0]}=`] }, KEY), 'with padding');
         assert.ok(!crypto256k1.verify(DATA, { ...signature, signature: [signature.signature[0].slice(0, 20) + '\n' + signature.signature[0].slice(20)] }, KEY), 'a line break');
     });
 
@@ -286,10 +306,47 @@ describe('secp256k1 provider: sign and verify', () => {
         assert.ok(!crypto256k1.verify(DATA, signature, undefined as unknown as PublicKey));
     });
 
+    it('verify, done by node:crypto, answers as tiny-secp256k1 and @noble/curves do, for what is accepted and what is rejected', async () => {
+        for (let round = 0; round < 40; round++) {
+            const pair = crypto256k1.createKeyPair();
+            const key: PublicKey = { publickey: pair.publickey, scheme: SCHEME_SECP256K1 };
+            const other = crypto256k1.createKeyPair();
+            const data = randomBytes(1 + round * 7);
+            const signature = (await crypto256k1.sign(data, pair)).signature[0];
+            const der = unb32(signature);
+            const changed = Buffer.from(der);
+            changed[changed.length - 1 - (round % 20)] ^= 1 << (round % 8);
+            // r with a needless leading zero byte: the same numbers in a DER that is not strict
+            const loose = Buffer.concat([Buffer.from([0x30, der[1] + 1, 0x02, der[3] + 1, 0x00]), der.subarray(4)]);
+            const cases: Array<[string, Uint8Array, string, string, boolean]> = [
+                ['valid', data, signature, key.publickey[0], true],
+                ['made by tiny-secp256k1', data, tinySigns(data, unb32(pair.keysecret).toString('hex')), key.publickey[0], true],
+                ['high-S', data, highS(signature), key.publickey[0], false],
+                ['changed data', Buffer.concat([data, Buffer.from([round])]), signature, key.publickey[0], false],
+                ['another key', data, signature, other.publickey[0], false],
+                ['changed signature', data, b32(changed), key.publickey[0], false],
+                ['DER that is not strict', data, b32(loose), key.publickey[0], false],
+                ['cut off', data, b32(der.subarray(0, der.length - 1)), key.publickey[0], false]
+            ];
+            for (const [label, bytes, sig, publicKey, expected] of cases) {
+                const here = crypto256k1.verify(bytes, { scheme: SCHEME_SECP256K1, signature: [sig] }, { publickey: [publicKey], scheme: SCHEME_SECP256K1 });
+                assert.equal(here, nobleVerifies(bytes, sig, publicKey), `${label}: as @noble/curves`);
+                if (label !== 'changed signature') {
+                    assert.equal(here, expected, label);
+                }
+                if (label === 'valid' || label === 'made by tiny-secp256k1' || label === 'changed data' || label === 'another key') {
+                    assert.equal(here, tinyVerifies(bytes, sig, publicKey), `${label}: as tiny-secp256k1`);
+                }
+            }
+            // tiny-secp256k1 has no low-S rule: it accepts the high-S spelling this scheme refuses
+            assert.ok(tinyVerifies(data, highS(signature), key.publickey[0]));
+        }
+    });
+
     it('sign refuses a secret of another scheme or another form', async () => {
         await assert.rejects(crypto256k1.sign(DATA, { ...SECRET, scheme: SCHEME_SECP256K1_MLDSA65 }), /not of the scheme secp256k1/);
-        await assert.rejects(crypto256k1.sign(DATA, { ...SECRET, keysecret: SECRET.keysecret.toUpperCase() }), /64 lower-case hex/);
-        await assert.rejects(crypto256k1.sign(DATA, { ...SECRET, keysecret: '' }), /64 lower-case hex/);
+        await assert.rejects(crypto256k1.sign(DATA, { ...SECRET, keysecret: SECRET.keysecret.toLowerCase() }), /Base32 of its 32 bytes/);
+        await assert.rejects(crypto256k1.sign(DATA, { ...SECRET, keysecret: '' }), /Base32 of its 32 bytes/);
         // the scheme takes no context and keeps no state: options are accepted and ignored
         const withOptions = await crypto256k1.sign(DATA, SECRET, { context: new Uint8Array([1, 2, 3]) });
         assert.ok(crypto256k1.verify(DATA, withOptions, KEY));

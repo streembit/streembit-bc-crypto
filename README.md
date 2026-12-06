@@ -1,10 +1,84 @@
-# streembit-bc-crypto
+# streembit-bc-crypto 
 
-Crypto schemes factory prototyping
 
-## What this package is for
+The cryptography package of **Streembit Blockchain.**
 
-Signature schemes behind one factory. A caller asks the factory for the provider of a scheme name and works
+## Ready for post-quantum improvements
+
+Streembit is moving its signatures towards post-quantum cryptography. This package is built so that the
+move is a matter of adding a scheme, not of redesigning the blockchain.
+
+- **Every key and every signature names its scheme.** Nothing in the package assumes one algorithm. A key
+  made today and a key made with a later scheme can be told apart and can exist side by side.
+- **One interface for every scheme.** A classical scheme, a hybrid and a post-quantum scheme are providers
+  with the same functions. Software that signs and verifies through this package does not change when a
+  scheme is added.
+- **Hybrid before replacement.** A hybrid scheme signs with a classical algorithm and a post-quantum
+  algorithm together, and both signatures must verify. An attacker has to break both. This is the
+  cautious route while post-quantum algorithms are still young.
+- **Standard algorithms only.** The post-quantum schemes named here are the ones standardised by NIST:
+  ML-DSA (FIPS 204), SLH-DSA (FIPS 205), and the stateful hash-based LMS and XMSS (SP 800-208).
+
+
+### The schemes we aim to support
+
+A name with `+` is a hybrid: both algorithms sign, and both signatures must verify.
+
+**Classical**
+
+| Scheme name | Algorithm |
+|---|---|
+| `secp256k1` | ECDSA on the secp256k1 curve |
+| `secp256r1` | ECDSA on the NIST P-256 curve |
+| `ed25519` | EdDSA on Curve25519 |
+| `secp256k1-schnorr` | Schnorr on the secp256k1 curve |
+
+**ML-DSA (FIPS 204), lattice-based**
+
+| Scheme name | Kind |
+|---|---|
+| `ml-dsa-65`, `ml-dsa-87` | post-quantum alone |
+| `secp256k1+ml-dsa-65`, `secp256k1+ml-dsa-87` | hybrid |
+| `secp256r1+ml-dsa-65`, `secp256r1+ml-dsa-87` | hybrid |
+| `ed25519+ml-dsa-65`, `ed25519+ml-dsa-87` | hybrid |
+| `secp256k1-schnorr+ml-dsa-65`, `secp256k1-schnorr+ml-dsa-87` | hybrid |
+
+**SLH-DSA (FIPS 205), stateless hash-based**
+
+| Scheme name | Kind |
+|---|---|
+| `slh-dsa-sha2-128s`, `slh-dsa-sha2-128f` | post-quantum alone |
+| `slh-dsa-sha2-192s`, `slh-dsa-sha2-192f` | post-quantum alone |
+| `slh-dsa-sha2-256s`, `slh-dsa-sha2-256f` | post-quantum alone |
+| `slh-dsa-shake-128s`, `slh-dsa-shake-128f` | post-quantum alone |
+| `slh-dsa-shake-192s`, `slh-dsa-shake-192f` | post-quantum alone |
+| `slh-dsa-shake-256s`, `slh-dsa-shake-256f` | post-quantum alone |
+| `secp256k1+slh-dsa-sha2-128s`, `secp256k1+slh-dsa-sha2-128f` | hybrid |
+| `secp256k1+slh-dsa-sha2-192s`, `secp256k1+slh-dsa-sha2-192f` | hybrid |
+| `secp256k1+slh-dsa-sha2-256s`, `secp256k1+slh-dsa-sha2-256f` | hybrid |
+| `secp256k1+slh-dsa-shake-128s`, `secp256k1+slh-dsa-shake-128f` | hybrid |
+| `secp256k1+slh-dsa-shake-192s`, `secp256k1+slh-dsa-shake-192f` | hybrid |
+| `secp256k1+slh-dsa-shake-256s`, `secp256k1+slh-dsa-shake-256f` | hybrid |
+
+In an SLH-DSA name, `s` is the small-signature variant and `f` the fast one.
+
+**LMS and XMSS (SP 800-208), stateful hash-based**
+
+| Scheme name | Kind |
+|---|---|
+| `lms-sha256-m32-h10-w1`, `-w2`, `-w4`, `-w8` | post-quantum alone |
+| `lms-sha256-m32-h15-w1`, `-w2`, `-w4`, `-w8` | post-quantum alone |
+| `lms-sha256-m32-h20-w1`, `-w2`, `-w4`, `-w8` | post-quantum alone |
+| `xmss-sha2-10-256`, `xmss-sha2-16-256`, `xmss-sha2-20-256` | post-quantum alone |
+
+In an LMS name, `h` is the tree height, which sets how many signatures a key can make (2 to the power of h),
+and `w` sets the signature size. In an XMSS name the first number is the tree height.
+
+Which of these are implemented today is listed under [Schemes](#schemes).
+
+## Factory pattern
+
+A caller asks the factory for the provider of a scheme name and works
 with that provider; every provider has the same functions, so the caller works the same way whatever the
 scheme is. A new scheme is added here and nowhere else.
 
@@ -22,15 +96,18 @@ const signature = await scheme.sign(data, pair);        // { scheme, signature }
 const valid = scheme.verify(data, signature, pair);     // true
 ```
 
-## The two levels
+## The levels
 
 - **The factory** (`src/factory.ts`): `getCrypto(scheme)` gives back the provider of a scheme name, and
   `implementedSchemes()` lists the names the package implements. `src/types.ts` lists every scheme name; a
   name the package does not implement is refused.
 - **A provider** (`src/provider.ts`): one scheme. Every provider extends the abstract class `SchemeProvider`
   and so has the same functions: `createKeyPair`, `keyPairOf`, `sign`, `verify`, `isPublicKey`, `isKeyPair`,
-  `publicKeyBytes`, `publicKeyFromBytes`, `encodePublicKey`, `decodePublicKey`, `deriveSecret`. A provider
+  `publicKeyBytes`, `publicKeyFromBytes`, `secretBytes`, `secretFromBytes`, `deriveSecret`. A provider
   holds no key and no state.
+- **The key strings** (`src/keystring.ts`): `encodePublicKey`, `decodePublicKey`, `encodeSecret`,
+  `decodeSecret` write and read a key as the one string a person handles. The string carries its scheme, so
+  these are functions of the package and not of a provider.
 
 A hybrid scheme is a provider made of other providers, in the order of the scheme's name.
 
@@ -66,13 +143,61 @@ does not use:
 
 ## Written forms
 
-The entries of a public key and of a signature are Base64, exactly as `bytesToBase64` writes it. The public
-key as one string is the Base64 of the scheme's public key bytes. The secret is lower-case hex. Any other
-spelling of the same bytes is refused.
+Keys and signatures are written in Base32: the standard alphabet of RFC 4648 in upper case, without padding
+(`bytesToBase32`, `base32ToBytes`, on `base32nopad` of `@scure/base`). That holds for the entries of a public
+key and of a signature and for the secret. A value has one written form: lower case, padding, a character too
+many or any other spelling of the same bytes is refused.
 
-`secp256k1`: ECDSA over SHA-256. The public key is the compressed key, 33 bytes, 44 Base64 characters; the
-signature is DER, low-S, and a high-S signature is rejected; the secret is the private key, 64 hex characters;
-from a wallet's seed the secret is the private key at `m/44'/<coin type>'/<account>'/0/<index>`.
+Base32 has no special characters and no look-alike characters, and it is read and written in time that grows
+in step with the size. It is about a fifth longer than Base64 and slower to read and write.
+
+> **Larger data: consider and benchmark Base64.** Base32 was chosen for the small values of the schemes
+> implemented now. When larger data has to be handled, such as an ML-DSA signature of several kilobytes or the
+> still larger signatures of the hash-based schemes, Base64 must be considered and benchmarked before the
+> written form of those values is fixed. `bytesToBase64` and `base64ToBytes` stay in the package for that.
+> Base58 is not an option for large values: its time grows with the square of the size.
+
+### The key strings a person handles
+
+A key that is typed, kept in a file or printed is one string: the Base32 of these fields, one after another
+(`src/keystring.ts`).
+
+| Field | Size | Content |
+|---|---|---|
+| kind | 1 byte | `0x78` for a public key, `0x90` for a secret |
+| format version | 1 byte | `1` |
+| scheme name length | 1 byte | the number of bytes of the scheme name |
+| scheme name | as said | one of the scheme names, in ASCII |
+| key length | 2 bytes | the number of bytes of the key, big-endian |
+| key bytes | as said | the bytes of the scheme's public key or of its secret |
+| checksum | 4 bytes | the first four bytes of the double SHA-256 of every byte before it |
+
+- **A public key string begins with `P`, a secret string with `S`.** The first Base32 character is the top
+  five bits of the kind, and the two values are chosen for that. `decodePublicKey` refuses a secret string and
+  `decodeSecret` a public key string, also for a scheme whose secret and public key have the same length.
+- **The format version** lets the layout change later without guessing which layout a string has.
+- **The scheme name** makes the string complete: reading it needs no scheme beside it.
+- **The key length and the checksum** refuse a string that is cut off or changed.
+
+```typescript
+import { encodePublicKey, decodePublicKey, encodeSecret, decodeSecret } from 'streembit-bc-crypto';
+
+const text = encodePublicKey(pair);          // the public key string
+const key = decodePublicKey(text);           // { publickey, scheme }
+const secret = decodeSecret(encodeSecret(pair));   // { keysecret, scheme }
+```
+
+### secp256k1
+
+ECDSA over SHA-256. The public key is the compressed key, 33 bytes, 53 Base32 characters; the signature is DER,
+low-S, and a high-S signature is rejected; the secret is the private key, 32 bytes, 52 Base32 characters; from
+a wallet's seed the secret is the private key at `m/44'/<coin type>'/<account>'/0/<index>`. As key strings the
+public key has 82 characters and the secret 80.
+
+Signing is done by `@noble/curves`. Verifying is done by Node's built-in `node:crypto`, which is several times
+faster. It accepts more than the scheme allows, so the provider first makes its own checks (the one written
+form, a strict DER signature, low-S, a compressed key that is a point on the curve) and hands over only what
+has passed them.
 
 ## Structure
 
@@ -82,7 +207,8 @@ src/
   types.ts              the scheme names and the shapes: PublicKey, Secret, KeyPair, Signature, SignOptions, VerifyOptions, StateStore
   factory.ts            the table of providers and the lookup by scheme name
   provider.ts           SchemeProvider, the abstract class every provider extends
-  encoding.ts           bytes and their written forms: strict lower-case hex and Base64, UTF-8 text
+  keystring.ts          a key as the one string a person handles: scheme, key bytes and checksum in Base32
+  encoding.ts           bytes and their written forms: strict Base32, lower-case hex and Base64, UTF-8 text
   derivation.ts         the private key at a derivation path of a wallet's seed
   providers/
     secp256k1.ts        Secp256k1Provider
@@ -91,7 +217,8 @@ src/
     hybrid.ts           HybridProvider
 tests/
   factory.test.ts
-  secp256k1.test.ts     key vectors; the bip32 library and tiny-secp256k1 as second implementations
+  secp256k1.test.ts     key vectors; the bip32 library, tiny-secp256k1 and @noble/curves as second implementations
+  keystring.test.ts     the key strings: round trips, and what is refused
 ```
 
 ## Development

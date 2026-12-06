@@ -56,16 +56,16 @@ describe('providers', () => {
         assert.ok(hybrid.parts[1] instanceof MlDsa65Provider);
         assert.deepEqual(hybrid.parts.map(part => part.scheme), [SCHEME_SECP256K1, SCHEME_MLDSA65]);
         assert.equal(hybrid.entries, 2);
-        assert.equal(hybrid.secretLength, 128);
+        assert.equal(hybrid.secretLength, 64);
         assert.equal(hybrid.publicKeyLength, 1985);
         assert.throws(() => new HybridProvider(SCHEME_SECP256K1_MLDSA65, [new Secp256k1Provider()]), /at least two parts/);
     });
 
     it('the sizes of the single schemes', () => {
         const secp256k1 = new Secp256k1Provider();
-        assert.deepEqual([secp256k1.entries, secp256k1.secretLength, secp256k1.publicKeyLength], [1, 64, 33]);
+        assert.deepEqual([secp256k1.entries, secp256k1.secretLength, secp256k1.publicKeyLength], [1, 32, 33]);
         const mldsa65 = new MlDsa65Provider();
-        assert.deepEqual([mldsa65.entries, mldsa65.secretLength, mldsa65.publicKeyLength, mldsa65.signatureLength], [1, 64, 1952, 3309]);
+        assert.deepEqual([mldsa65.entries, mldsa65.secretLength, mldsa65.publicKeyLength, mldsa65.signatureLength], [1, 32, 1952, 3309]);
     });
 
     it('the functions of a provider whose implementation is still to come say so', () => {

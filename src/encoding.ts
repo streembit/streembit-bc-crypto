@@ -1,10 +1,17 @@
 /**
- * Bytes and their written forms: lower-case hex, Base64 and UTF-8 text. Keys and signatures have one written
- * form, so reading is strict: hexToBytes accepts lower-case hex only, and base64ToBytes only the text
- * bytesToBase64 writes. Any other spelling of the same bytes is refused.
+ * Bytes and their written forms: Base32, lower-case hex, Base64 and UTF-8 text.
  *
- * Web APIs only (Web Crypto, atob, btoa, TextEncoder, TextDecoder).
+ * Keys and signatures are written in Base32: the standard alphabet (RFC 4648) in upper case, without padding.
+ * It has no special characters and no look-alike characters, and reading and writing it take time in step with
+ * the size. Base64 is shorter and faster and stays here for larger data: when a scheme with large values is
+ * taken into use, Base64 must be considered and benchmarked for them.
+ *
+ * A value has one written form, so reading is strict: base32ToBytes accepts only the text bytesToBase32 writes,
+ * hexToBytes lower-case hex only, and base64ToBytes only the text bytesToBase64 writes. Any other spelling of
+ * the same bytes is refused.
  */
+
+import { base32nopad } from '@scure/base';
 
 const HEX = '0123456789abcdef';
 
@@ -26,6 +33,30 @@ export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
     const bytes = new Uint8Array(hex.length / 2);
     for (let i = 0; i < bytes.length; i++) {
         bytes[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+    }
+    return bytes;
+}
+
+/** Base32 of the standard alphabet in upper case, without padding (RFC 4648). */
+export function bytesToBase32(bytes: Uint8Array): string {
+    return base32nopad.encode(bytes);
+}
+
+/** Only the form bytesToBase32 writes: upper case, no padding, no character too many; any other spelling of the same bytes is refused. */
+export function base32ToBytes(text: string): Uint8Array {
+    if (typeof text !== 'string') {
+        throw new Error('Invalid Base32 string');
+    }
+    let bytes: Uint8Array;
+    try {
+        // refuses lower case, padding, any other character, and unused bits that are not zero
+        bytes = base32nopad.decode(text);
+    } catch {
+        throw new Error('Invalid Base32 string');
+    }
+    // the text of these bytes has exactly this many characters; more would be another spelling
+    if (text.length !== Math.ceil((bytes.length * 8) / 5)) {
+        throw new Error('Invalid Base32 string');
     }
     return bytes;
 }

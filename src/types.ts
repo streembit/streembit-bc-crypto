@@ -70,7 +70,7 @@ export const SCHEME_XMSS_SHA2_16_256 = 'xmss-sha2-16-256';
 export const SCHEME_XMSS_SHA2_20_256 = 'xmss-sha2-20-256';
 
 
-// A public key of a scheme: one entry for each of the scheme's components, in the scheme's order, each the key itself in Base64
+// A public key of a scheme: one entry for each of the scheme's components, in the scheme's order, each the key itself in Base32
 export interface PublicKey {
     publickey: string[];
     scheme: SignatureScheme;      // one of the SCHEME_ names
@@ -78,7 +78,7 @@ export interface PublicKey {
 
 // A secret of a scheme. Only this package reads inside it.
 export interface Secret {
-    keysecret: string;            // the secret as one string, in the form the scheme defines
+    keysecret: string;            // the secret as one string: the Base32 of the bytes of the scheme's secret
     scheme: SignatureScheme;      // one of the SCHEME_ names
 }
 
@@ -87,7 +87,7 @@ export interface KeyPair extends PublicKey {
     keysecret: string;            // the secret that belongs to publickey, as in Secret
 }
 
-// A signature of a scheme: one entry for each of the scheme's components, in the scheme's order, each in Base64
+// A signature of a scheme: one entry for each of the scheme's components, in the scheme's order, each in Base32
 export interface Signature {
     scheme: SignatureScheme;      // one of the SCHEME_ names
     signature: string[];

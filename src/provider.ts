@@ -7,13 +7,13 @@
  * secret, a key pair and a signature of a scheme. Nothing here names an algorithm, and nothing here knows what
  * carries a key or a signature. A provider holds no key and no state.
  *
- * Written forms. The entries of a public key and of a signature are Base64, exactly as bytesToBase64 writes
- * it; the public key as one string is the Base64 of the scheme's public key bytes; the secret is lower-case
- * hex. Any other spelling of the same bytes is refused.
+ * Written forms. The entries of a public key and of a signature, and the secret, are Base32 as bytesToBase32
+ * writes it: upper case, without padding. Any other spelling of the same bytes is refused. A key as the one
+ * string a person handles, with its scheme and a checksum, is written and read in ./keystring.
  */
 
 import type { SignatureScheme, PublicKey, Secret, KeyPair, Signature, SignOptions, VerifyOptions } from './types';
-import { bytesToBase64, base64ToBytes } from './encoding';
+import { bytesToBase32, base32ToBytes } from './encoding';
 
 export abstract class SchemeProvider {
     /** The scheme name of this provider, one of the SCHEME_ names of ./types */
@@ -24,7 +24,7 @@ export abstract class SchemeProvider {
 
     /** The number of entries of a public key and of a signature */
     abstract readonly entries: number;
-    /** The number of characters of the secret (keysecret) */
+    /** The number of bytes of the secret */
     abstract readonly secretLength: number;
     /** The number of bytes publicKeyBytes gives */
     abstract readonly publicKeyLength: number;
@@ -77,23 +77,29 @@ export abstract class SchemeProvider {
         }
     }
 
-    /** The public key as one string: the Base64 of the scheme's public key bytes */
-    encodePublicKey(key: PublicKey): string {
-        return bytesToBase64(this.publicKeyBytes(key));
-    }
-
-    /** The public key of its one string. Throws unless it is the Base64, as bytesToBase64 writes it, of a public key of this scheme. */
-    decodePublicKey(text: string): PublicKey {
+    /** The bytes of the secret. Throws when the secret is not of this scheme or not in its written form and length. */
+    secretBytes(secret: Secret): Uint8Array {
+        if (!secret || secret.scheme !== this.scheme) {
+            throw new Error(`The secret is not of the scheme ${this.scheme}`);
+        }
         let bytes: Uint8Array;
         try {
-            bytes = base64ToBytes(text);
+            bytes = base32ToBytes(secret.keysecret);
         } catch {
-            throw new Error(`A public key of the scheme ${this.scheme} must be the Base64 of its ${this.publicKeyLength} bytes`);
+            throw new Error(`A secret of the scheme ${this.scheme} must be the Base32 of its ${this.secretLength} bytes`);
         }
-        if (bytes.length !== this.publicKeyLength) {
-            throw new Error(`A public key of the scheme ${this.scheme} must be the Base64 of its ${this.publicKeyLength} bytes`);
+        if (bytes.length !== this.secretLength) {
+            throw new Error(`A secret of the scheme ${this.scheme} must be the Base32 of its ${this.secretLength} bytes`);
         }
-        return this.publicKeyFromBytes(bytes);
+        return bytes;
+    }
+
+    /** The secret of its bytes, the reverse of secretBytes */
+    secretFromBytes(bytes: Uint8Array): Secret {
+        if (bytes.length !== this.secretLength) {
+            throw new Error(`A secret of the scheme ${this.scheme} has ${this.secretLength} bytes`);
+        }
+        return { keysecret: bytesToBase32(bytes), scheme: this.scheme };
     }
 }
 
