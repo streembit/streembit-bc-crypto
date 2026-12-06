@@ -1,0 +1,64 @@
+{
+  "name": "streembit-bc-crypto",
+  "version": "1.0.1",
+  "description": "Streembit Blockchain crypto: the signature schemes behind one factory",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/streembit/streembit-bc-crypto.git"
+  },
+  "author": "Streembit Development Team <admin@streembit.com>",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "clean": "rimraf dist",
+    "prebuild": "npm run clean",
+    "build": "tsc",
+    "prepare": "npm run build",
+    "test": "node --import=tsx --test tests/**/*.test.ts",
+    "test:watch": "node --import=tsx --test --watch tests/**/*.test.ts",
+    "test:coverage": "node --import=tsx --test --experimental-test-coverage tests/**/*.test.ts",
+    "type-check": "tsc --noEmit"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    }
+  },
+  "bugs": {
+    "url": "https://github.com/streembit/streembit-bc-crypto/issues"
+  },
+  "homepage": "https://github.com/streembit/streembit-bc-crypto#readme",
+  "directories": {
+    "test": "tests"
+  },
+  "keywords": [
+    "streembit blockchain",
+    "crypto",
+    "signature schemes"
+  ],
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@scure/base": "2.4.0",
+    "@scure/bip32": "2.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "bip32": "^4.0.0",
+    "bip39": "^3.1.2",
+    "rimraf": "^6.0.1",
+    "tiny-secp256k1": "^2.2.4",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}
