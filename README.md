@@ -109,7 +109,9 @@ const valid = scheme.verify(data, signature, pair);     // true
   `decodeSecret` write and read a key as the one string a person handles. The string carries its scheme, so
   these are functions of the package and not of a provider.
 
-A hybrid scheme is a provider made of other providers, in the order of the scheme's name.
+A hybrid scheme is a provider made of the providers of single schemes, its parts, in the order of the scheme's
+name. From outside it is a scheme like any other: the same functions, a public key and a signature that are
+lists, and a secret that is one text. A caller written for any scheme uses it through the calls it already makes.
 
 ## Shapes
 
@@ -141,7 +143,7 @@ does not use:
 | `secp256k1` | `Secp256k1Provider` | implemented |
 | `secp256r1` | `Secp256r1Provider` | implemented |
 | `ml-dsa-65` | `MlDsa65Provider` | implemented |
-| `secp256k1+ml-dsa-65` | `HybridProvider` of `Secp256k1Provider` and `MlDsa65Provider` | the classes are in place, their functions are not implemented yet |
+| `secp256k1+ml-dsa-65` | `HybridProvider` of `Secp256k1Provider` and `MlDsa65Provider` | implemented |
 
 ## Written forms
 
@@ -163,12 +165,16 @@ and `base64ToBytes` are in the package as helpers for other data.
 A key that is typed, kept in a file or printed is one string: the Base32 of these fields, one after another
 (`src/keyforms/`). The fields around the key are the same for every key string and are written once, in the
 base class `KeyForm`; the key itself has a form, named by the format version, and each form is a class of its
-own. Format version 1 is the single-key form, `SingleKeyForm`: one public key or one secret.
+own. Format version 1 is the single-key form, `SingleKeyForm`: one public key or one secret, for a single
+scheme. Format version 2 is the entries form, `EntriesKeyForm`: one entry for each part of a hybrid scheme. A
+scheme has one form, and a string in another form than the form of the scheme it names is refused. The table
+below is the single-key form; the entries form is under [secp256k1+ml-dsa-65](#secp256k1ml-dsa-65). The four
+functions take and give the keys of every scheme.
 
 | Field | Size | Content |
 |---|---|---|
 | kind | 1 byte | `0x78` for a public key, `0x90` for a secret |
-| format version | 1 byte | `1` |
+| format version | 1 byte | `1`, the single-key form |
 | scheme name length | 1 byte | the number of bytes of the scheme name |
 | scheme name | as said | one of the scheme names, in ASCII |
 | key length | 2 bytes | the number of bytes of the key, big-endian |
@@ -230,6 +236,62 @@ its own.
 Signing and verifying are done by Node's built-in `node:crypto` after the provider's own checks (the one
 written form and the lengths of the key and of the signature).
 
+### secp256k1+ml-dsa-65
+
+The hybrid of `secp256k1` and `ml-dsa-65`: both sign the same data, and both signatures must verify. One valid
+signature is not enough, so an attacker has to break both algorithms.
+
+| Value | Shape | Content |
+|---|---|---|
+| public key | a list of two entries | the secp256k1 compressed key, 33 bytes, 53 characters; then the ML-DSA-65 key, 1,952 bytes, 3,124 characters |
+| signature | a list of two entries | the secp256k1 signature, DER, low-S; then the ML-DSA-65 signature, 3,309 bytes, 5,295 characters |
+| secret | one text, 111 characters | the two secrets as fields, in Base32 |
+
+Every entry of the public key and of the signature is what the single scheme writes, under the rules of that
+scheme, and the order is fixed: a key or a signature with an entry missing, one too many or the two in the
+other order is refused.
+
+The secret is one text, as for every scheme: a caller keeps it and hands it back as it is, and only this
+package reads inside it. Inside are the two secrets as fields, 69 bytes:
+
+| Field | Size | Content |
+|---|---|---|
+| entry count | 1 byte | `2`, one for each part |
+| length of secret 1 | 2 bytes | `32`, big-endian |
+| secret 1 | 32 bytes | the secp256k1 private key |
+| length of secret 2 | 2 bytes | `32` |
+| secret 2 | 32 bytes | the ML-DSA-65 seed |
+
+The context the caller gives goes to the ML-DSA part; the secp256k1 part takes none. From a wallet's seed each
+part derives its own secret from the same coin type, account and index: secp256k1 at
+`m/44'/<coin type>'/<account>'/0/<index>` and ML-DSA at `m/44'/<coin type>'/<account>'/1'/<index>'`.
+`publicKeyBytes` gives the two public keys joined, secp256k1 first, 1,985 bytes.
+
+```typescript
+import { getCrypto, encodeSecret, decodeSecret, SCHEME_SECP256K1_MLDSA65 } from 'streembit-bc-crypto';
+
+const scheme = getCrypto(SCHEME_SECP256K1_MLDSA65);
+const pair = scheme.createKeyPair();                         // { keysecret, publickey: [.., ..], scheme }
+const options = { context: new TextEncoder().encode('my application') };
+const signature = await scheme.sign(data, pair, options);    // { scheme, signature: [.., ..] }
+const valid = scheme.verify(data, signature, pair, options); // true
+const secret = decodeSecret(encodeSecret(pair));             // { keysecret, scheme }
+```
+
+The key strings of the hybrid are in the entries form, format version 2. Between the scheme name and the
+checksum they hold the same fields as the secret above, for the two public keys or for the two secrets:
+
+| Field | Size | Content |
+|---|---|---|
+| entry count | 1 byte | `2`, one for each part |
+| length of entry 1 | 2 bytes | `33` in a public key string, `32` in a secret string, big-endian |
+| entry 1 | as said | the secp256k1 public key, or the secp256k1 private key |
+| length of entry 2 | 2 bytes | `1952` in a public key string, `32` in a secret string |
+| entry 2 | as said | the ML-DSA-65 public key, or the ML-DSA-65 seed |
+
+Reading refuses a count or a length that is not the scheme's, the entries in another order, and bytes left over
+after the last entry. The public key string has 3,226 characters and the secret string 152.
+
 ## Structure
 
 ```
@@ -243,7 +305,8 @@ src/
   keyforms/             a key as the one string a person handles: scheme, key and checksum in Base32
     index.ts            encodePublicKey, decodePublicKey, encodeSecret, decodeSecret, and the choice of the form
     keyform.ts          KeyForm, the abstract class every form extends: the fields every key string has
-    single.ts           SingleKeyForm, format version 1: one public key or one secret
+    single.ts           SingleKeyForm, format version 1: one public key or one secret, for a single scheme
+    entries.ts          EntriesKeyForm, format version 2: one entry for each part of a hybrid scheme
   providers/
     ecdsa.ts            EcdsaProvider, the base class of the ECDSA providers
     secp256k1.ts        Secp256k1Provider
@@ -256,6 +319,7 @@ tests/
   secp256k1.test.ts     key vectors; the bip32 library, tiny-secp256k1 and @noble/curves as second implementations
   secp256r1.test.ts     SLIP-0010 vectors; node:crypto as second implementation
   mldsa65.test.ts       key vectors; @noble/post-quantum and the bip32 library as second implementations
+  hybrid.test.ts        secp256k1+ml-dsa-65: key vectors and signature cases; tiny-secp256k1 and @noble/post-quantum as second implementations; a caller written for any scheme
   keystring.test.ts     the key strings: round trips, and what is refused
 ```
 

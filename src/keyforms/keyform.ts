@@ -5,7 +5,7 @@
  *
  *   field                size      content
  *   kind                 1 byte    0x78 for a public key, 0x90 for a secret
- *   format version       1 byte    the form of the body: 1 is the single-key form (./single)
+ *   format version       1 byte    the form of the body: 1 is the single-key form (./single), 2 the entries form (./entries)
  *   scheme name length   1 byte    the number of bytes of the scheme name
  *   scheme name          as said   one of the SCHEME_ names, in ASCII
  *   body                 as said   the key, in the form the format version names
@@ -22,6 +22,7 @@
  *   is the top five bits of the kind, so the two values are chosen to show it to a person: a public key string
  *   begins with 'P', a secret string with 'S'.
  * - The format version says which form the body has, so a form can be added without guessing which one a string has.
+ *   A scheme has one form: a string in a form that is not the form of the scheme it names is refused.
  * - The scheme name makes the string complete: reading it needs no scheme beside it.
  * - The lengths inside the body and the checksum refuse a string that is cut off or changed.
  */
@@ -40,6 +41,8 @@ const KIND_SIZE = 1;
 const VERSION_SIZE = 1;
 const NAME_LENGTH_SIZE = 1;
 const CHECKSUM_SIZE = 4;
+/** The first format version: the single-key form, the only one a reader of the first release knows */
+const FIRST_VERSION = 1;
 /** The smallest body of any form: a length of two bytes and a key of one byte */
 const SMALLEST_BODY_SIZE = 3;
 
@@ -55,6 +58,9 @@ function checksum(bytes: Uint8Array): Uint8Array {
 export abstract class KeyForm {
     /** The format version of this form, the second field of its key strings */
     abstract readonly version: number;
+
+    /** True when the keys of the scheme are written in this form. A scheme has one form. */
+    abstract uses(scheme: SignatureScheme): boolean;
 
     /** The number of bytes at the start of a body of this form that are there whatever the key is: a scheme name must leave room for them */
     abstract readonly bodyStartSize: number;
@@ -84,9 +90,13 @@ export abstract class KeyForm {
 
 /**
  * The form, the scheme name and the body of a key string of the kind; throws when the string is not one, is cut
- * off or is changed. formOf gives the form of a format version, or nothing for a version no form has.
+ * off or is changed. forms are all the forms, each with a format version of its own.
+ *
+ * A string of a format version after the first is one only together with a scheme of that form. Whatever else is
+ * wrong with its scheme name, it is refused by its format version: that is the answer of a reader that knows the
+ * first version only, and it stays the answer for every string such a reader could be given.
  */
-export function openKeyString(text: string, kind: number, what: string, formOf: (version: number) => KeyForm | undefined): { form: KeyForm; scheme: SignatureScheme; body: Uint8Array } {
+export function openKeyString(text: string, kind: number, what: string, forms: readonly KeyForm[]): { form: KeyForm; scheme: SignatureScheme; body: Uint8Array } {
     let bytes: Uint8Array;
     try {
         bytes = base32ToBytes(text);
@@ -121,21 +131,26 @@ export function openKeyString(text: string, kind: number, what: string, formOf: 
     // format version: the form of the body
     const version = fields[offset];
     offset += VERSION_SIZE;
-    const form = formOf(version);
+    const form = forms.find(candidate => candidate.version === version);
+    const unknownVersion = new Error(`Not a ${what} string: unknown format version ${version}`);
     if (!form) {
-        throw new Error(`Not a ${what} string: unknown format version ${version}`);
+        throw unknownVersion;
     }
 
     // scheme name length, scheme name
     const nameLength = fields[offset];
     offset += NAME_LENGTH_SIZE;
     if (nameLength === 0 || offset + nameLength + form.bodyStartSize > fields.length) {
-        throw new Error(`Not a ${what} string: the scheme name does not fit`);
+        throw version === FIRST_VERSION ? new Error(`Not a ${what} string: the scheme name does not fit`) : unknownVersion;
     }
     const scheme = bytesToUtf8(fields.subarray(offset, offset + nameLength));
     offset += nameLength;
     if (!(SIGNATURE_SCHEMES as readonly string[]).includes(scheme)) {
-        throw new Error(`Not a ${what} string: unknown signature scheme`);
+        throw version === FIRST_VERSION ? new Error(`Not a ${what} string: unknown signature scheme`) : unknownVersion;
+    }
+    // the form of the string must be the form of the scheme it names
+    if (!form.uses(scheme as SignatureScheme)) {
+        throw unknownVersion;
     }
 
     // the body is everything that is left

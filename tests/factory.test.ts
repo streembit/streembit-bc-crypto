@@ -62,14 +62,15 @@ describe('scheme factory', () => {
 });
 
 describe('providers', () => {
-    it('the hybrid is made of its parts in the order of the scheme name, and its sizes are the sums of theirs', () => {
+    it('the hybrid is made of its parts in the order of the scheme name, with an entry and a size for each of them', () => {
         const hybrid = getCrypto(SCHEME_SECP256K1_MLDSA65) as HybridProvider;
         assert.equal(hybrid.parts.length, 2);
         assert.ok(hybrid.parts[0] instanceof Secp256k1Provider);
         assert.ok(hybrid.parts[1] instanceof MlDsa65Provider);
         assert.deepEqual(hybrid.parts.map(part => part.scheme), [SCHEME_SECP256K1, SCHEME_MLDSA65]);
         assert.equal(hybrid.entries, 2);
-        assert.equal(hybrid.secretLength, 64);
+        // the secret holds the two secrets as fields: an entry count, then each secret of 32 bytes with its length of 2
+        assert.equal(hybrid.secretLength, 1 + 2 + 32 + 2 + 32);
         assert.equal(hybrid.publicKeyLength, 1985);
         assert.throws(() => new HybridProvider(SCHEME_SECP256K1_MLDSA65, [new Secp256k1Provider()]), /at least two parts/);
     });
@@ -83,8 +84,8 @@ describe('providers', () => {
         assert.deepEqual([mldsa65.entries, mldsa65.secretLength, mldsa65.publicKeyLength, mldsa65.signatureLength], [1, 32, 1952, 3309]);
     });
 
-    it('the functions of a provider whose implementation is still to come say so', () => {
-        assert.throws(() => getCrypto(SCHEME_SECP256K1_MLDSA65).createKeyPair(), /createKeyPair is not implemented yet for the scheme secp256k1\+ml-dsa-65/);
+    it('every implemented scheme creates a key pair of its own scheme', () => {
+        assert.equal(getCrypto(SCHEME_SECP256K1_MLDSA65).createKeyPair().scheme, SCHEME_SECP256K1_MLDSA65);
         assert.equal(getCrypto(SCHEME_SECP256K1).createKeyPair().scheme, SCHEME_SECP256K1);
         assert.equal(getCrypto(SCHEME_SECP256R1).createKeyPair().scheme, SCHEME_SECP256R1);
         assert.equal(getCrypto(SCHEME_MLDSA65).createKeyPair().scheme, SCHEME_MLDSA65);

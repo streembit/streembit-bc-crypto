@@ -1,6 +1,6 @@
 /**
- * The single-key form of a key string, format version 1: the key of a scheme that has one public key and one
- * secret, as one run of bytes.
+ * The single-key form of a key string, format version 1: the key of a single scheme, which has one public key
+ * and one secret, as one run of bytes. Every scheme that is not a hybrid is written in it.
  *
  *   field                size      content
  *   key length           2 bytes   the number of bytes of the key, big-endian
@@ -14,6 +14,7 @@ import type { SignatureScheme, PublicKey, Secret } from '../types';
 import { getCrypto } from '../factory';
 import { concat } from '../encoding';
 import { KeyForm, DOES_NOT_FIT } from './keyform';
+import { hybridOf } from './entries';
 
 const KEY_LENGTH_SIZE = 2;
 const MAX_KEY_LENGTH = 0xffff;
@@ -21,6 +22,10 @@ const MAX_KEY_LENGTH = 0xffff;
 export class SingleKeyForm extends KeyForm {
     readonly version = 1;
     readonly bodyStartSize = KEY_LENGTH_SIZE;
+
+    uses(scheme: SignatureScheme): boolean {
+        return hybridOf(scheme) === undefined;
+    }
 
     publicKeyBody(key: PublicKey): Uint8Array {
         return this.body(getCrypto(key.scheme).publicKeyBytes(key));

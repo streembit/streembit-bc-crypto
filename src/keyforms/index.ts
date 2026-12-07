@@ -5,28 +5,27 @@
  * The fields every key string has are in KeyForm (./keyform). The body between them has a form, named by the
  * format version of the string; each form is a class of its own:
  *
- *   format version 1     SingleKeyForm (./single)     one public key or one secret, as one run of bytes
+ *   format version 1     SingleKeyForm (./single)       a single scheme: one public key or one secret, as one run of bytes
+ *   format version 2     EntriesKeyForm (./entries)     a hybrid scheme: one entry for each part, each with its own length
  *
- * Writing uses the form of the key's scheme. Reading takes the form from the format version of the string.
+ * A scheme has one form. Writing uses the form of the key's scheme. Reading takes the form from the format
+ * version of the string and refuses a string whose form is not the form of the scheme it names.
  */
 
 import type { SignatureScheme, PublicKey, Secret } from '../types';
 import { KeyForm, KIND_PUBLIC_KEY, KIND_SECRET, openKeyString } from './keyform';
 import { SingleKeyForm } from './single';
+import { EntriesKeyForm } from './entries';
 
 const single = new SingleKeyForm();
+const entries = new EntriesKeyForm();
 
 /** Every form, each with a format version of its own */
-const forms: readonly KeyForm[] = [single];
+const forms: readonly KeyForm[] = [single, entries];
 
-/** The form of a format version, or nothing when no form has that version */
-function formOfVersion(version: number): KeyForm | undefined {
-    return forms.find(form => form.version === version);
-}
-
-/** The form in which the keys of a scheme are written. Every scheme the package implements has one public key and one secret. */
-function formOfScheme(_scheme: SignatureScheme): KeyForm {
-    return single;
+/** The form in which the keys of a scheme are written: the entries form for a hybrid, the single-key form for every other scheme */
+function formOfScheme(scheme: SignatureScheme): KeyForm {
+    return entries.uses(scheme) ? entries : single;
 }
 
 /** The public key as the one string a person handles; it begins with 'P' */
@@ -37,7 +36,7 @@ export function encodePublicKey(key: PublicKey): string {
 
 /** The public key of its string. Throws when the string is not a public key string, is cut off or changed, or its scheme is not implemented. */
 export function decodePublicKey(text: string): PublicKey {
-    const { form, scheme, body } = openKeyString(text, KIND_PUBLIC_KEY, 'public key', formOfVersion);
+    const { form, scheme, body } = openKeyString(text, KIND_PUBLIC_KEY, 'public key', forms);
     return form.publicKeyOf(scheme, body, 'public key');
 }
 
@@ -49,6 +48,6 @@ export function encodeSecret(secret: Secret): string {
 
 /** The secret of its string. Throws when the string is not a secret string, is cut off or changed, or its scheme is not implemented. */
 export function decodeSecret(text: string): Secret {
-    const { form, scheme, body } = openKeyString(text, KIND_SECRET, 'secret', formOfVersion);
+    const { form, scheme, body } = openKeyString(text, KIND_SECRET, 'secret', forms);
     return form.secretOf(scheme, body, 'secret');
 }

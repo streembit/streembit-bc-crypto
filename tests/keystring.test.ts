@@ -149,7 +149,8 @@ describe('key strings', () => {
         assert.throws(() => decodePublicKey(keyString(PUBLIC, 'secp256k2', PUBLIC_KEY)), /unknown signature scheme/);
         assert.throws(() => decodePublicKey(keyString(PUBLIC, 'SECP256K1', PUBLIC_KEY)), /unknown signature scheme/);
         assert.throws(() => decodeSecret(keyString(SECRET_KIND, SCHEME_MLDSA87, Buffer.alloc(32, 7))), /The signature scheme ml-dsa-87 is not implemented/);
-        assert.throws(() => decodePublicKey(keyString(PUBLIC, SCHEME_SECP256K1_MLDSA65, Buffer.alloc(1985, 7))), /not implemented yet for the scheme secp256k1\+ml-dsa-65/);
+        // a hybrid has a form of its own: its name in this form, with the two keys joined, is refused
+        assert.throws(() => decodePublicKey(keyString(PUBLIC, SCHEME_SECP256K1_MLDSA65, Buffer.alloc(1985, 7))), /Not a public key string: unknown format version 1/);
         // a well-formed string whose key bytes are no key of its scheme
         assert.throws(() => decodePublicKey(keyString(PUBLIC, 'secp256k1', PUBLIC_KEY.subarray(1))), /Not the bytes of a public key/);
         assert.throws(() => decodeSecret(keyString(SECRET_KIND, 'secp256k1', PRIVATE_KEY.subarray(1))), /has 32 bytes/);
