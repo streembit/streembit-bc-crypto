@@ -105,7 +105,7 @@ const valid = scheme.verify(data, signature, pair);     // true
   and so has the same functions: `createKeyPair`, `keyPairOf`, `sign`, `verify`, `isPublicKey`, `isKeyPair`,
   `publicKeyBytes`, `publicKeyFromBytes`, `secretBytes`, `secretFromBytes`, `deriveSecret`. A provider
   holds no key and no state.
-- **The key strings** (`src/keystring.ts`): `encodePublicKey`, `decodePublicKey`, `encodeSecret`,
+- **The key strings** (`src/keyforms/`): `encodePublicKey`, `decodePublicKey`, `encodeSecret`,
   `decodeSecret` write and read a key as the one string a person handles. The string carries its scheme, so
   these are functions of the package and not of a provider.
 
@@ -161,7 +161,9 @@ in step with the size. It is about a fifth longer than Base64 and slower to read
 ### The key strings a person handles
 
 A key that is typed, kept in a file or printed is one string: the Base32 of these fields, one after another
-(`src/keystring.ts`).
+(`src/keyforms/`). The fields around the key are the same for every key string and are written once, in the
+base class `KeyForm`; the key itself has a form, named by the format version, and each form is a class of its
+own. Format version 1 is the single-key form, `SingleKeyForm`: one public key or one secret.
 
 | Field | Size | Content |
 |---|---|---|
@@ -219,9 +221,12 @@ src/
   types.ts              the scheme names and the shapes: PublicKey, Secret, KeyPair, Signature, SignOptions, VerifyOptions, StateStore
   factory.ts            the table of providers and the lookup by scheme name
   provider.ts           SchemeProvider, the abstract class every provider extends
-  keystring.ts          a key as the one string a person handles: scheme, key bytes and checksum in Base32
   encoding.ts           bytes and their written forms: strict Base32, lower-case hex and Base64, UTF-8 text
   derivation.ts         the private key at a derivation path of a wallet's seed: BIP32 for secp256k1, SLIP-0010 for P-256
+  keyforms/             a key as the one string a person handles: scheme, key and checksum in Base32
+    index.ts            encodePublicKey, decodePublicKey, encodeSecret, decodeSecret, and the choice of the form
+    keyform.ts          KeyForm, the abstract class every form extends: the fields every key string has
+    single.ts           SingleKeyForm, format version 1: one public key or one secret
   providers/
     ecdsa.ts            EcdsaProvider, the base class of the ECDSA providers
     secp256k1.ts        Secp256k1Provider
