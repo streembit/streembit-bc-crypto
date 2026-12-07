@@ -28,6 +28,12 @@ describe('scheme factory', () => {
         assert.equal(secp256r1.scheme, SCHEME_SECP256R1);
         assert.equal(getCrypto(SCHEME_SECP256R1), secp256r1);
 
+        const mldsa65 = getCrypto(SCHEME_MLDSA65);
+        assert.ok(mldsa65 instanceof MlDsa65Provider);
+        assert.ok(mldsa65 instanceof SchemeProvider);
+        assert.equal(mldsa65.scheme, SCHEME_MLDSA65);
+        assert.equal(getCrypto(SCHEME_MLDSA65), mldsa65);
+
         const hybrid = getCrypto(SCHEME_SECP256K1_MLDSA65);
         assert.ok(hybrid instanceof HybridProvider);
         assert.ok(hybrid instanceof SchemeProvider);
@@ -36,7 +42,7 @@ describe('scheme factory', () => {
     });
 
     it('lists the schemes it implements, each one a listed scheme name', () => {
-        assert.deepEqual(implementedSchemes(), [SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_SECP256K1_MLDSA65]);
+        assert.deepEqual(implementedSchemes(), [SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_MLDSA65, SCHEME_SECP256K1_MLDSA65]);
         for (const scheme of implementedSchemes()) {
             assert.ok((SIGNATURE_SCHEMES as readonly string[]).includes(scheme));
             assert.equal(getCrypto(scheme).scheme, scheme);
@@ -44,8 +50,8 @@ describe('scheme factory', () => {
     });
 
     it('refuses a scheme name it does not implement', () => {
-        // listed names without a provider in the table; ml-dsa-65 exists only as a part of the hybrid
-        for (const scheme of [SCHEME_MLDSA65, SCHEME_MLDSA87, SCHEME_SECP256K1_MLDSA87]) {
+        // listed names without a provider in the table
+        for (const scheme of [SCHEME_MLDSA87, SCHEME_SECP256K1_MLDSA87]) {
             assert.throws(() => getCrypto(scheme), new RegExp(`The signature scheme ${scheme.replace('+', '\\+')} is not implemented`));
         }
         // a name that is not a scheme name at all, and the name of a property every object has
@@ -56,14 +62,15 @@ describe('scheme factory', () => {
 });
 
 describe('providers', () => {
-    it('the hybrid is made of its parts in the order of the scheme name, and its sizes are the sums of theirs', () => {
+    it('the hybrid is made of its parts in the order of the scheme name, with an entry and a size for each of them', () => {
         const hybrid = getCrypto(SCHEME_SECP256K1_MLDSA65) as HybridProvider;
         assert.equal(hybrid.parts.length, 2);
         assert.ok(hybrid.parts[0] instanceof Secp256k1Provider);
         assert.ok(hybrid.parts[1] instanceof MlDsa65Provider);
         assert.deepEqual(hybrid.parts.map(part => part.scheme), [SCHEME_SECP256K1, SCHEME_MLDSA65]);
         assert.equal(hybrid.entries, 2);
-        assert.equal(hybrid.secretLength, 64);
+        // the secret holds the two secrets as fields: an entry count, then each secret of 32 bytes with its length of 2
+        assert.equal(hybrid.secretLength, 1 + 2 + 32 + 2 + 32);
         assert.equal(hybrid.publicKeyLength, 1985);
         assert.throws(() => new HybridProvider(SCHEME_SECP256K1_MLDSA65, [new Secp256k1Provider()]), /at least two parts/);
     });
@@ -77,10 +84,10 @@ describe('providers', () => {
         assert.deepEqual([mldsa65.entries, mldsa65.secretLength, mldsa65.publicKeyLength, mldsa65.signatureLength], [1, 32, 1952, 3309]);
     });
 
-    it('the functions of a provider whose implementation is still to come say so', () => {
-        assert.throws(() => getCrypto(SCHEME_SECP256K1_MLDSA65).createKeyPair(), /createKeyPair is not implemented yet for the scheme secp256k1\+ml-dsa-65/);
-        assert.throws(() => new MlDsa65Provider().createKeyPair(), /createKeyPair is not implemented yet for the scheme ml-dsa-65/);
+    it('every implemented scheme creates a key pair of its own scheme', () => {
+        assert.equal(getCrypto(SCHEME_SECP256K1_MLDSA65).createKeyPair().scheme, SCHEME_SECP256K1_MLDSA65);
         assert.equal(getCrypto(SCHEME_SECP256K1).createKeyPair().scheme, SCHEME_SECP256K1);
         assert.equal(getCrypto(SCHEME_SECP256R1).createKeyPair().scheme, SCHEME_SECP256R1);
+        assert.equal(getCrypto(SCHEME_MLDSA65).createKeyPair().scheme, SCHEME_MLDSA65);
     });
 });

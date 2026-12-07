@@ -3,8 +3,8 @@
  *
  * Keys and signatures are written in Base32: the standard alphabet (RFC 4648) in upper case, without padding.
  * It has no special characters and no look-alike characters, and reading and writing it take time in step with
- * the size. Base64 is shorter and faster and stays here for larger data: when a scheme with large values is
- * taken into use, Base64 must be considered and benchmarked for them.
+ * the size. That holds for every scheme, the large keys and signatures of the post-quantum schemes included.
+ * Hex and Base64 are here as helpers for other data; no key and no signature is written in them.
  *
  * A value has one written form, so reading is strict: base32ToBytes accepts only the text bytesToBase32 writes,
  * hexToBytes lower-case hex only, and base64ToBytes only the text bytesToBase64 writes. Any other spelling of

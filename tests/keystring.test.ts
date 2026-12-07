@@ -11,7 +11,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-import { getCrypto, encodePublicKey, decodePublicKey, encodeSecret, decodeSecret, SCHEME_SECP256K1, SCHEME_SECP256K1_MLDSA65, SCHEME_MLDSA65, SCHEME_ED25519, SCHEME_SECP256K1_SCHNORR } from '../src';
+import { getCrypto, encodePublicKey, decodePublicKey, encodeSecret, decodeSecret, SCHEME_SECP256K1, SCHEME_SECP256K1_MLDSA65, SCHEME_MLDSA87, SCHEME_ED25519, SCHEME_SECP256K1_SCHNORR } from '../src';
 import type { PublicKey, Secret } from '../src';
 
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -148,8 +148,9 @@ describe('key strings', () => {
     it('the scheme is read from the string: an unknown name and a scheme that is not implemented are refused', () => {
         assert.throws(() => decodePublicKey(keyString(PUBLIC, 'secp256k2', PUBLIC_KEY)), /unknown signature scheme/);
         assert.throws(() => decodePublicKey(keyString(PUBLIC, 'SECP256K1', PUBLIC_KEY)), /unknown signature scheme/);
-        assert.throws(() => decodeSecret(keyString(SECRET_KIND, SCHEME_MLDSA65, Buffer.alloc(32, 7))), /The signature scheme ml-dsa-65 is not implemented/);
-        assert.throws(() => decodePublicKey(keyString(PUBLIC, SCHEME_SECP256K1_MLDSA65, Buffer.alloc(1985, 7))), /not implemented yet for the scheme secp256k1\+ml-dsa-65/);
+        assert.throws(() => decodeSecret(keyString(SECRET_KIND, SCHEME_MLDSA87, Buffer.alloc(32, 7))), /The signature scheme ml-dsa-87 is not implemented/);
+        // a hybrid has a form of its own: its name in this form, with the two keys joined, is refused
+        assert.throws(() => decodePublicKey(keyString(PUBLIC, SCHEME_SECP256K1_MLDSA65, Buffer.alloc(1985, 7))), /Not a public key string: unknown format version 1/);
         // a well-formed string whose key bytes are no key of its scheme
         assert.throws(() => decodePublicKey(keyString(PUBLIC, 'secp256k1', PUBLIC_KEY.subarray(1))), /Not the bytes of a public key/);
         assert.throws(() => decodeSecret(keyString(SECRET_KIND, 'secp256k1', PRIVATE_KEY.subarray(1))), /has 32 bytes/);

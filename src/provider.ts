@@ -9,7 +9,7 @@
  *
  * Written forms. The entries of a public key and of a signature, and the secret, are Base32 as bytesToBase32
  * writes it: upper case, without padding. Any other spelling of the same bytes is refused. A key as the one
- * string a person handles, with its scheme and a checksum, is written and read in ./keystring.
+ * string a person handles, with its scheme and a checksum, is written and read in ./keyforms.
  */
 
 import type { SignatureScheme, PublicKey, Secret, KeyPair, Signature, SignOptions, VerifyOptions } from './types';

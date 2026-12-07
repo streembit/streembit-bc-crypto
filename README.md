@@ -105,11 +105,13 @@ const valid = scheme.verify(data, signature, pair);     // true
   and so has the same functions: `createKeyPair`, `keyPairOf`, `sign`, `verify`, `isPublicKey`, `isKeyPair`,
   `publicKeyBytes`, `publicKeyFromBytes`, `secretBytes`, `secretFromBytes`, `deriveSecret`. A provider
   holds no key and no state.
-- **The key strings** (`src/keystring.ts`): `encodePublicKey`, `decodePublicKey`, `encodeSecret`,
+- **The key strings** (`src/keyforms/`): `encodePublicKey`, `decodePublicKey`, `encodeSecret`,
   `decodeSecret` write and read a key as the one string a person handles. The string carries its scheme, so
   these are functions of the package and not of a provider.
 
-A hybrid scheme is a provider made of other providers, in the order of the scheme's name.
+A hybrid scheme is a provider made of the providers of single schemes, its parts, in the order of the scheme's
+name. From outside it is a scheme like any other: the same functions, a public key and a signature that are
+lists, and a secret that is one text. A caller written for any scheme uses it through the calls it already makes.
 
 ## Shapes
 
@@ -140,7 +142,8 @@ does not use:
 |---|---|---|
 | `secp256k1` | `Secp256k1Provider` | implemented |
 | `secp256r1` | `Secp256r1Provider` | implemented |
-| `secp256k1+ml-dsa-65` | `HybridProvider` of `Secp256k1Provider` and `MlDsa65Provider` | the classes are in place, their functions are not implemented yet |
+| `ml-dsa-65` | `MlDsa65Provider` | implemented |
+| `secp256k1+ml-dsa-65` | `HybridProvider` of `Secp256k1Provider` and `MlDsa65Provider` | implemented |
 
 ## Written forms
 
@@ -150,23 +153,28 @@ key and of a signature and for the secret. A value has one written form: lower c
 many or any other spelling of the same bytes is refused.
 
 Base32 has no special characters and no look-alike characters, and it is read and written in time that grows
-in step with the size. It is about a fifth longer than Base64 and slower to read and write.
+in step with the size.
 
-> **Larger data: consider and benchmark Base64.** Base32 was chosen for the small values of the schemes
-> implemented now. When larger data has to be handled, such as an ML-DSA signature of several kilobytes or the
-> still larger signatures of the hash-based schemes, Base64 must be considered and benchmarked before the
-> written form of those values is fixed. `bytesToBase64` and `base64ToBytes` stay in the package for that.
-> Base58 is not an option for large values: its time grows with the square of the size.
+Base32 is the written form of every scheme, the large keys and signatures of the post-quantum schemes
+included: an ML-DSA-65 public key of 1,952 bytes is 3,124 characters, and its signature of 3,309 bytes is 5,295
+characters. No key and no signature is written in hex or in Base64. `bytesToHex`, `hexToBytes`, `bytesToBase64`
+and `base64ToBytes` are in the package as helpers for other data.
 
 ### The key strings a person handles
 
 A key that is typed, kept in a file or printed is one string: the Base32 of these fields, one after another
-(`src/keystring.ts`).
+(`src/keyforms/`). The fields around the key are the same for every key string and are written once, in the
+base class `KeyForm`; the key itself has a form, named by the format version, and each form is a class of its
+own. Format version 1 is the single-key form, `SingleKeyForm`: one public key or one secret, for a single
+scheme. Format version 2 is the entries form, `EntriesKeyForm`: one entry for each part of a hybrid scheme. A
+scheme has one form, and a string in another form than the form of the scheme it names is refused. The table
+below is the single-key form; the entries form is under [secp256k1+ml-dsa-65](#secp256k1ml-dsa-65). The four
+functions take and give the keys of every scheme.
 
 | Field | Size | Content |
 |---|---|---|
 | kind | 1 byte | `0x78` for a public key, `0x90` for a secret |
-| format version | 1 byte | `1` |
+| format version | 1 byte | `1`, the single-key form |
 | scheme name length | 1 byte | the number of bytes of the scheme name |
 | scheme name | as said | one of the scheme names, in ASCII |
 | key length | 2 bytes | the number of bytes of the key, big-endian |
@@ -211,6 +219,79 @@ derived by SLIP-0010 for P-256.
 Signing is done by `@noble/curves`. Verifying is done by `node:crypto` after the provider's own checks (the one
 written form, a strict DER signature, low-S, a compressed key that is a point on the curve).
 
+### ml-dsa-65
+
+ML-DSA-65 of FIPS 204, the pure variant: the data is signed as it is, with no hash before. The public key is
+the raw FIPS 204 encoding, 1,952 bytes, 3,124 Base32 characters; the signature is the raw FIPS 204 encoding,
+3,309 bytes, 5,295 Base32 characters; the secret is the 32-byte seed of the key generation, 52 Base32
+characters, and the expanded private key is rebuilt from it and never kept. As key strings the public key has
+3,152 characters and the secret 80. From a wallet's seed the secret is the private key of the BIP32 node at
+`m/44'/<coin type>'/<account>'/1'/<index>'`, hardened at every level.
+
+Signing is hedged: two signatures of the same data differ, and both verify. The scheme takes a context, which
+the caller gives in the options of `sign` and `verify`: a signature made with a context verifies only with the
+same context, no context is the empty one, and a context has at most 255 bytes. The package sets no context of
+its own.
+
+Signing and verifying are done by Node's built-in `node:crypto` after the provider's own checks (the one
+written form and the lengths of the key and of the signature).
+
+### secp256k1+ml-dsa-65
+
+The hybrid of `secp256k1` and `ml-dsa-65`: both sign the same data, and both signatures must verify. One valid
+signature is not enough, so an attacker has to break both algorithms.
+
+| Value | Shape | Content |
+|---|---|---|
+| public key | a list of two entries | the secp256k1 compressed key, 33 bytes, 53 characters; then the ML-DSA-65 key, 1,952 bytes, 3,124 characters |
+| signature | a list of two entries | the secp256k1 signature, DER, low-S; then the ML-DSA-65 signature, 3,309 bytes, 5,295 characters |
+| secret | one text, 111 characters | the two secrets as fields, in Base32 |
+
+Every entry of the public key and of the signature is what the single scheme writes, under the rules of that
+scheme, and the order is fixed: a key or a signature with an entry missing, one too many or the two in the
+other order is refused.
+
+The secret is one text, as for every scheme: a caller keeps it and hands it back as it is, and only this
+package reads inside it. Inside are the two secrets as fields, 69 bytes:
+
+| Field | Size | Content |
+|---|---|---|
+| entry count | 1 byte | `2`, one for each part |
+| length of secret 1 | 2 bytes | `32`, big-endian |
+| secret 1 | 32 bytes | the secp256k1 private key |
+| length of secret 2 | 2 bytes | `32` |
+| secret 2 | 32 bytes | the ML-DSA-65 seed |
+
+The context the caller gives goes to the ML-DSA part; the secp256k1 part takes none. From a wallet's seed each
+part derives its own secret from the same coin type, account and index: secp256k1 at
+`m/44'/<coin type>'/<account>'/0/<index>` and ML-DSA at `m/44'/<coin type>'/<account>'/1'/<index>'`.
+`publicKeyBytes` gives the two public keys joined, secp256k1 first, 1,985 bytes.
+
+```typescript
+import { getCrypto, encodeSecret, decodeSecret, SCHEME_SECP256K1_MLDSA65 } from 'streembit-bc-crypto';
+
+const scheme = getCrypto(SCHEME_SECP256K1_MLDSA65);
+const pair = scheme.createKeyPair();                         // { keysecret, publickey: [.., ..], scheme }
+const options = { context: new TextEncoder().encode('my application') };
+const signature = await scheme.sign(data, pair, options);    // { scheme, signature: [.., ..] }
+const valid = scheme.verify(data, signature, pair, options); // true
+const secret = decodeSecret(encodeSecret(pair));             // { keysecret, scheme }
+```
+
+The key strings of the hybrid are in the entries form, format version 2. Between the scheme name and the
+checksum they hold the same fields as the secret above, for the two public keys or for the two secrets:
+
+| Field | Size | Content |
+|---|---|---|
+| entry count | 1 byte | `2`, one for each part |
+| length of entry 1 | 2 bytes | `33` in a public key string, `32` in a secret string, big-endian |
+| entry 1 | as said | the secp256k1 public key, or the secp256k1 private key |
+| length of entry 2 | 2 bytes | `1952` in a public key string, `32` in a secret string |
+| entry 2 | as said | the ML-DSA-65 public key, or the ML-DSA-65 seed |
+
+Reading refuses a count or a length that is not the scheme's, the entries in another order, and bytes left over
+after the last entry. The public key string has 3,226 characters and the secret string 152.
+
 ## Structure
 
 ```
@@ -219,9 +300,13 @@ src/
   types.ts              the scheme names and the shapes: PublicKey, Secret, KeyPair, Signature, SignOptions, VerifyOptions, StateStore
   factory.ts            the table of providers and the lookup by scheme name
   provider.ts           SchemeProvider, the abstract class every provider extends
-  keystring.ts          a key as the one string a person handles: scheme, key bytes and checksum in Base32
   encoding.ts           bytes and their written forms: strict Base32, lower-case hex and Base64, UTF-8 text
   derivation.ts         the private key at a derivation path of a wallet's seed: BIP32 for secp256k1, SLIP-0010 for P-256
+  keyforms/             a key as the one string a person handles: scheme, key and checksum in Base32
+    index.ts            encodePublicKey, decodePublicKey, encodeSecret, decodeSecret, and the choice of the form
+    keyform.ts          KeyForm, the abstract class every form extends: the fields every key string has
+    single.ts           SingleKeyForm, format version 1: one public key or one secret, for a single scheme
+    entries.ts          EntriesKeyForm, format version 2: one entry for each part of a hybrid scheme
   providers/
     ecdsa.ts            EcdsaProvider, the base class of the ECDSA providers
     secp256k1.ts        Secp256k1Provider
@@ -233,6 +318,8 @@ tests/
   factory.test.ts
   secp256k1.test.ts     key vectors; the bip32 library, tiny-secp256k1 and @noble/curves as second implementations
   secp256r1.test.ts     SLIP-0010 vectors; node:crypto as second implementation
+  mldsa65.test.ts       key vectors; @noble/post-quantum and the bip32 library as second implementations
+  hybrid.test.ts        secp256k1+ml-dsa-65: key vectors and signature cases; tiny-secp256k1 and @noble/post-quantum as second implementations; a caller written for any scheme
   keystring.test.ts     the key strings: round trips, and what is refused
 ```
 
