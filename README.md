@@ -140,6 +140,7 @@ does not use:
 |---|---|---|
 | `secp256k1` | `Secp256k1Provider` | implemented |
 | `secp256r1` | `Secp256r1Provider` | implemented |
+| `ml-dsa-65` | `MlDsa65Provider` | implemented |
 | `secp256k1+ml-dsa-65` | `HybridProvider` of `Secp256k1Provider` and `MlDsa65Provider` | the classes are in place, their functions are not implemented yet |
 
 ## Written forms
@@ -150,13 +151,12 @@ key and of a signature and for the secret. A value has one written form: lower c
 many or any other spelling of the same bytes is refused.
 
 Base32 has no special characters and no look-alike characters, and it is read and written in time that grows
-in step with the size. It is about a fifth longer than Base64 and slower to read and write.
+in step with the size.
 
-> **Larger data: consider and benchmark Base64.** Base32 was chosen for the small values of the schemes
-> implemented now. When larger data has to be handled, such as an ML-DSA signature of several kilobytes or the
-> still larger signatures of the hash-based schemes, Base64 must be considered and benchmarked before the
-> written form of those values is fixed. `bytesToBase64` and `base64ToBytes` stay in the package for that.
-> Base58 is not an option for large values: its time grows with the square of the size.
+Base32 is the written form of every scheme, the large keys and signatures of the post-quantum schemes
+included: an ML-DSA-65 public key of 1,952 bytes is 3,124 characters, and its signature of 3,309 bytes is 5,295
+characters. No key and no signature is written in hex or in Base64. `bytesToHex`, `hexToBytes`, `bytesToBase64`
+and `base64ToBytes` are in the package as helpers for other data.
 
 ### The key strings a person handles
 
@@ -213,6 +213,23 @@ derived by SLIP-0010 for P-256.
 Signing is done by `@noble/curves`. Verifying is done by `node:crypto` after the provider's own checks (the one
 written form, a strict DER signature, low-S, a compressed key that is a point on the curve).
 
+### ml-dsa-65
+
+ML-DSA-65 of FIPS 204, the pure variant: the data is signed as it is, with no hash before. The public key is
+the raw FIPS 204 encoding, 1,952 bytes, 3,124 Base32 characters; the signature is the raw FIPS 204 encoding,
+3,309 bytes, 5,295 Base32 characters; the secret is the 32-byte seed of the key generation, 52 Base32
+characters, and the expanded private key is rebuilt from it and never kept. As key strings the public key has
+3,152 characters and the secret 80. From a wallet's seed the secret is the private key of the BIP32 node at
+`m/44'/<coin type>'/<account>'/1'/<index>'`, hardened at every level.
+
+Signing is hedged: two signatures of the same data differ, and both verify. The scheme takes a context, which
+the caller gives in the options of `sign` and `verify`: a signature made with a context verifies only with the
+same context, no context is the empty one, and a context has at most 255 bytes. The package sets no context of
+its own.
+
+Signing and verifying are done by Node's built-in `node:crypto` after the provider's own checks (the one
+written form and the lengths of the key and of the signature).
+
 ## Structure
 
 ```
@@ -238,6 +255,7 @@ tests/
   factory.test.ts
   secp256k1.test.ts     key vectors; the bip32 library, tiny-secp256k1 and @noble/curves as second implementations
   secp256r1.test.ts     SLIP-0010 vectors; node:crypto as second implementation
+  mldsa65.test.ts       key vectors; @noble/post-quantum and the bip32 library as second implementations
   keystring.test.ts     the key strings: round trips, and what is refused
 ```
 

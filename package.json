@@ -53,6 +53,7 @@
     "@scure/bip32": "2.4.0"
   },
   "devDependencies": {
+    "@noble/post-quantum": "^0.7.1",
     "@types/node": "26.6.6",
     "bip32": "^4.0.0",
     "bip39": "^3.1.2",

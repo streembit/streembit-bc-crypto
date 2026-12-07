@@ -28,6 +28,12 @@ describe('scheme factory', () => {
         assert.equal(secp256r1.scheme, SCHEME_SECP256R1);
         assert.equal(getCrypto(SCHEME_SECP256R1), secp256r1);
 
+        const mldsa65 = getCrypto(SCHEME_MLDSA65);
+        assert.ok(mldsa65 instanceof MlDsa65Provider);
+        assert.ok(mldsa65 instanceof SchemeProvider);
+        assert.equal(mldsa65.scheme, SCHEME_MLDSA65);
+        assert.equal(getCrypto(SCHEME_MLDSA65), mldsa65);
+
         const hybrid = getCrypto(SCHEME_SECP256K1_MLDSA65);
         assert.ok(hybrid instanceof HybridProvider);
         assert.ok(hybrid instanceof SchemeProvider);
@@ -36,7 +42,7 @@ describe('scheme factory', () => {
     });
 
     it('lists the schemes it implements, each one a listed scheme name', () => {
-        assert.deepEqual(implementedSchemes(), [SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_SECP256K1_MLDSA65]);
+        assert.deepEqual(implementedSchemes(), [SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_MLDSA65, SCHEME_SECP256K1_MLDSA65]);
         for (const scheme of implementedSchemes()) {
             assert.ok((SIGNATURE_SCHEMES as readonly string[]).includes(scheme));
             assert.equal(getCrypto(scheme).scheme, scheme);
@@ -44,8 +50,8 @@ describe('scheme factory', () => {
     });
 
     it('refuses a scheme name it does not implement', () => {
-        // listed names without a provider in the table; ml-dsa-65 exists only as a part of the hybrid
-        for (const scheme of [SCHEME_MLDSA65, SCHEME_MLDSA87, SCHEME_SECP256K1_MLDSA87]) {
+        // listed names without a provider in the table
+        for (const scheme of [SCHEME_MLDSA87, SCHEME_SECP256K1_MLDSA87]) {
             assert.throws(() => getCrypto(scheme), new RegExp(`The signature scheme ${scheme.replace('+', '\\+')} is not implemented`));
         }
         // a name that is not a scheme name at all, and the name of a property every object has
@@ -79,8 +85,8 @@ describe('providers', () => {
 
     it('the functions of a provider whose implementation is still to come say so', () => {
         assert.throws(() => getCrypto(SCHEME_SECP256K1_MLDSA65).createKeyPair(), /createKeyPair is not implemented yet for the scheme secp256k1\+ml-dsa-65/);
-        assert.throws(() => new MlDsa65Provider().createKeyPair(), /createKeyPair is not implemented yet for the scheme ml-dsa-65/);
         assert.equal(getCrypto(SCHEME_SECP256K1).createKeyPair().scheme, SCHEME_SECP256K1);
         assert.equal(getCrypto(SCHEME_SECP256R1).createKeyPair().scheme, SCHEME_SECP256R1);
+        assert.equal(getCrypto(SCHEME_MLDSA65).createKeyPair().scheme, SCHEME_MLDSA65);
     });
 });
