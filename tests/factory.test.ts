@@ -6,10 +6,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { getCrypto, implementedSchemes, SCHEME_SECP256K1, SCHEME_SECP256K1_MLDSA65, SCHEME_MLDSA65, SCHEME_MLDSA87, SCHEME_SECP256K1_MLDSA87, SIGNATURE_SCHEMES } from '../src';
+import { getCrypto, implementedSchemes, SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_SECP256K1_MLDSA65, SCHEME_MLDSA65, SCHEME_MLDSA87, SCHEME_SECP256K1_MLDSA87, SIGNATURE_SCHEMES } from '../src';
 import type { SignatureScheme } from '../src';
 import { SchemeProvider } from '../src/provider';
 import { Secp256k1Provider } from '../src/providers/secp256k1';
+import { Secp256r1Provider } from '../src/providers/secp256r1';
 import { MlDsa65Provider } from '../src/providers/mldsa65';
 import { HybridProvider } from '../src/providers/hybrid';
 
@@ -21,6 +22,12 @@ describe('scheme factory', () => {
         assert.equal(secp256k1.scheme, SCHEME_SECP256K1);
         assert.equal(getCrypto(SCHEME_SECP256K1), secp256k1);
 
+        const secp256r1 = getCrypto(SCHEME_SECP256R1);
+        assert.ok(secp256r1 instanceof Secp256r1Provider);
+        assert.ok(secp256r1 instanceof SchemeProvider);
+        assert.equal(secp256r1.scheme, SCHEME_SECP256R1);
+        assert.equal(getCrypto(SCHEME_SECP256R1), secp256r1);
+
         const hybrid = getCrypto(SCHEME_SECP256K1_MLDSA65);
         assert.ok(hybrid instanceof HybridProvider);
         assert.ok(hybrid instanceof SchemeProvider);
@@ -29,7 +36,7 @@ describe('scheme factory', () => {
     });
 
     it('lists the schemes it implements, each one a listed scheme name', () => {
-        assert.deepEqual(implementedSchemes(), [SCHEME_SECP256K1, SCHEME_SECP256K1_MLDSA65]);
+        assert.deepEqual(implementedSchemes(), [SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_SECP256K1_MLDSA65]);
         for (const scheme of implementedSchemes()) {
             assert.ok((SIGNATURE_SCHEMES as readonly string[]).includes(scheme));
             assert.equal(getCrypto(scheme).scheme, scheme);
@@ -64,6 +71,8 @@ describe('providers', () => {
     it('the sizes of the single schemes', () => {
         const secp256k1 = new Secp256k1Provider();
         assert.deepEqual([secp256k1.entries, secp256k1.secretLength, secp256k1.publicKeyLength], [1, 32, 33]);
+        const secp256r1 = new Secp256r1Provider();
+        assert.deepEqual([secp256r1.entries, secp256r1.secretLength, secp256r1.publicKeyLength], [1, 32, 33]);
         const mldsa65 = new MlDsa65Provider();
         assert.deepEqual([mldsa65.entries, mldsa65.secretLength, mldsa65.publicKeyLength, mldsa65.signatureLength], [1, 32, 1952, 3309]);
     });
@@ -72,5 +81,6 @@ describe('providers', () => {
         assert.throws(() => getCrypto(SCHEME_SECP256K1_MLDSA65).createKeyPair(), /createKeyPair is not implemented yet for the scheme secp256k1\+ml-dsa-65/);
         assert.throws(() => new MlDsa65Provider().createKeyPair(), /createKeyPair is not implemented yet for the scheme ml-dsa-65/);
         assert.equal(getCrypto(SCHEME_SECP256K1).createKeyPair().scheme, SCHEME_SECP256K1);
+        assert.equal(getCrypto(SCHEME_SECP256R1).createKeyPair().scheme, SCHEME_SECP256R1);
     });
 });

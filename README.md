@@ -139,6 +139,7 @@ does not use:
 | Scheme name | Provider | State |
 |---|---|---|
 | `secp256k1` | `Secp256k1Provider` | implemented |
+| `secp256r1` | `Secp256r1Provider` | implemented |
 | `secp256k1+ml-dsa-65` | `HybridProvider` of `Secp256k1Provider` and `MlDsa65Provider` | the classes are in place, their functions are not implemented yet |
 
 ## Written forms
@@ -199,6 +200,17 @@ faster. It accepts more than the scheme allows, so the provider first makes its 
 form, a strict DER signature, low-S, a compressed key that is a point on the curve) and hands over only what
 has passed them.
 
+### secp256r1
+
+ECDSA on the NIST P-256 curve over SHA-256, with the rules of `secp256k1`. The public key is the compressed key,
+33 bytes, 53 Base32 characters; the signature is DER, low-S, and a high-S signature is rejected; the secret is
+the private key, 32 bytes, 52 Base32 characters. As key strings the public key has 82 characters and the
+secret 80. From a wallet's seed the secret is the private key at `m/44'/<coin type>'/<account>'/0/<index>`,
+derived by SLIP-0010 for P-256.
+
+Signing is done by `@noble/curves`. Verifying is done by `node:crypto` after the provider's own checks (the one
+written form, a strict DER signature, low-S, a compressed key that is a point on the curve).
+
 ## Structure
 
 ```
@@ -209,15 +221,18 @@ src/
   provider.ts           SchemeProvider, the abstract class every provider extends
   keystring.ts          a key as the one string a person handles: scheme, key bytes and checksum in Base32
   encoding.ts           bytes and their written forms: strict Base32, lower-case hex and Base64, UTF-8 text
-  derivation.ts         the private key at a derivation path of a wallet's seed
+  derivation.ts         the private key at a derivation path of a wallet's seed: BIP32 for secp256k1, SLIP-0010 for P-256
   providers/
+    ecdsa.ts            EcdsaProvider, the base class of the ECDSA providers
     secp256k1.ts        Secp256k1Provider
+    secp256r1.ts        Secp256r1Provider
     mldsa.ts            MlDsaProvider, the base class of the ML-DSA parameter sets
     mldsa65.ts          MlDsa65Provider
     hybrid.ts           HybridProvider
 tests/
   factory.test.ts
   secp256k1.test.ts     key vectors; the bip32 library, tiny-secp256k1 and @noble/curves as second implementations
+  secp256r1.test.ts     SLIP-0010 vectors; node:crypto as second implementation
   keystring.test.ts     the key strings: round trips, and what is refused
 ```
 
