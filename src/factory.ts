@@ -8,15 +8,17 @@
  * an entry is refused. A new scheme is a provider class, if it needs one, and one line here.
  */
 
-import { SCHEME_SECP256K1, SCHEME_SECP256K1_MLDSA65 } from './types';
+import { SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_SECP256K1_MLDSA65 } from './types';
 import type { SignatureScheme } from './types';
 import type { SchemeProvider } from './provider';
 import { Secp256k1Provider } from './providers/secp256k1';
+import { Secp256r1Provider } from './providers/secp256r1';
 import { MlDsa65Provider } from './providers/mldsa65';
 import { HybridProvider } from './providers/hybrid';
 
 const providers: Partial<Record<SignatureScheme, SchemeProvider>> = {
     [SCHEME_SECP256K1]: new Secp256k1Provider(),
+    [SCHEME_SECP256R1]: new Secp256r1Provider(),
     [SCHEME_SECP256K1_MLDSA65]: new HybridProvider(SCHEME_SECP256K1_MLDSA65, [new Secp256k1Provider(), new MlDsa65Provider()])
 };
 
