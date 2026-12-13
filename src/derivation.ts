@@ -2,8 +2,9 @@
  * Derivation from a wallet's seed: the private key of the node at a BIP32 path. A provider decides its path
  * and what it uses the 32 bytes for; the coin type of the path comes from the caller.
  *
- * Two derivations: BIP32 for secp256k1 (privateKeyAtPath, on @scure/bip32) and SLIP-0010 for the NIST P-256
- * curve (privateKeyAtPathP256, nodeAtPathP256, on @noble/hashes and @noble/curves).
+ * Three derivations: BIP32 for secp256k1 (privateKeyAtPath, on @scure/bip32), SLIP-0010 for the NIST P-256
+ * curve (privateKeyAtPathP256, nodeAtPathP256, on @noble/hashes and @noble/curves) and SLIP-0010 for ed25519
+ * (privateKeyAtPathEd25519, nodeAtPathEd25519, on @noble/hashes).
  */
 
 import { HDKey } from '@scure/bip32';
@@ -95,4 +96,32 @@ export function nodeAtPathP256(seed: Uint8Array, path: string): { privateKey: Ui
 /** The 32-byte private key of the node at a path of the seed, by SLIP-0010 for the NIST P-256 curve */
 export function privateKeyAtPathP256(seed: Uint8Array, path: string): Uint8Array {
     return nodeAtPathP256(seed, path).privateKey;
+}
+
+const MASTER_KEY_ED25519 = utf8ToBytes('ed25519 seed');
+
+/**
+ * The private key and the chain code of the node at a path of the seed, by SLIP-0010 for ed25519. Every index of
+ * the path is hardened, written with its apostrophe: ed25519 has no other derivation.
+ */
+export function nodeAtPathEd25519(seed: Uint8Array, path: string): { privateKey: Uint8Array; chainCode: Uint8Array } {
+    const indexes = pathIndexes(path);
+    if (indexes.some(index => index < HARDENED)) {
+        throw new Error(`Every index of an ed25519 derivation path must be hardened: ${path}`);
+    }
+    if (!(seed instanceof Uint8Array) || seed.length < 16 || seed.length > 64) {
+        throw new Error('A seed must be 128 to 512 bits');
+    }
+
+    let i = hmac(sha512, MASTER_KEY_ED25519, seed);
+    for (const index of indexes) {
+        const indexBytes = new Uint8Array([(index >>> 24) & 0xff, (index >>> 16) & 0xff, (index >>> 8) & 0xff, index & 0xff]);
+        i = hmac(sha512, i.subarray(32), concat(new Uint8Array([0]), i.subarray(0, 32), indexBytes));
+    }
+    return { privateKey: i.slice(0, 32), chainCode: i.slice(32) };
+}
+
+/** The 32-byte private key of the node at a path of the seed, by SLIP-0010 for ed25519 */
+export function privateKeyAtPathEd25519(seed: Uint8Array, path: string): Uint8Array {
+    return nodeAtPathEd25519(seed, path).privateKey;
 }

@@ -11,7 +11,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-import { getCrypto, encodePublicKey, decodePublicKey, encodeSecret, decodeSecret, SCHEME_SECP256K1, SCHEME_SECP256K1_MLDSA65, SCHEME_MLDSA87, SCHEME_ED25519, SCHEME_SECP256K1_SCHNORR } from '../src';
+import { getCrypto, encodePublicKey, decodePublicKey, encodeSecret, decodeSecret, SCHEME_SECP256K1, SCHEME_SECP256K1_MLDSA65, SCHEME_MLDSA87, SCHEME_SECP256K1_SCHNORR } from '../src';
 import type { PublicKey, Secret } from '../src';
 
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -120,8 +120,8 @@ describe('key strings', () => {
         assert.throws(() => decodePublicKey(encodeSecret(SECRET)), /Not a public key string: it is a secret string/);
         assert.throws(() => decodeSecret(encodePublicKey(KEY)), /Not a secret string: it is a public key string/);
         // also when the secret and the public key of the scheme have the same length, and before the scheme is looked at:
-        // 32 bytes each in these two schemes, which are not implemented yet
-        for (const scheme of [SCHEME_ED25519, SCHEME_SECP256K1_SCHNORR]) {
+        // 32 bytes each in this scheme, which is not implemented yet
+        for (const scheme of [SCHEME_SECP256K1_SCHNORR]) {
             const bytes = Buffer.alloc(32, 7);
             assert.throws(() => decodePublicKey(keyString(SECRET_KIND, scheme, bytes)), /Not a public key string: it is a secret string/);
             assert.throws(() => decodeSecret(keyString(PUBLIC, scheme, bytes)), /Not a secret string: it is a public key string/);

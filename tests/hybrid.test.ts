@@ -21,7 +21,7 @@ import * as ecc from 'tiny-secp256k1';
 import { ml_dsa65 as noble } from '@noble/post-quantum/ml-dsa.js';
 import { blake2b } from '@noble/hashes/blake2.js';
 
-import { getCrypto, implementedSchemes, encodePublicKey, decodePublicKey, encodeSecret, decodeSecret, SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_MLDSA65, SCHEME_SECP256K1_MLDSA65 } from '../src';
+import { getCrypto, implementedSchemes, encodePublicKey, decodePublicKey, encodeSecret, decodeSecret, SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_ED25519, SCHEME_MLDSA65, SCHEME_SECP256K1_MLDSA65 } from '../src';
 import type { KeyPair, PublicKey, Secret, Signature, SignatureScheme } from '../src';
 import { SchemeProvider } from '../src/provider';
 import { HybridProvider } from '../src/providers/hybrid';
@@ -589,13 +589,13 @@ describe('a caller written for any scheme, the scheme held in a variable', () =>
         assert.deepEqual(provider.keyPairOf({ keysecret: decodeSecret(secretText).keysecret, scheme: decodeSecret(secretText).scheme }), pair);
     }
 
-    for (const scheme of [SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_MLDSA65, SCHEME_SECP256K1_MLDSA65] as const) {
+    for (const scheme of [SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_ED25519, SCHEME_MLDSA65, SCHEME_SECP256K1_MLDSA65] as const) {
         it(`${scheme}: the same calls create, derive, sign, verify, and write and read the keys`, async () => {
             await useScheme(scheme);
         });
     }
 
     it('every implemented scheme is covered', () => {
-        assert.deepEqual(implementedSchemes(), [SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_MLDSA65, SCHEME_SECP256K1_MLDSA65]);
+        assert.deepEqual(implementedSchemes(), [SCHEME_SECP256K1, SCHEME_SECP256R1, SCHEME_ED25519, SCHEME_MLDSA65, SCHEME_SECP256K1_MLDSA65]);
     });
 });

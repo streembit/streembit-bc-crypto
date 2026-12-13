@@ -142,6 +142,7 @@ does not use:
 |---|---|---|
 | `secp256k1` | `Secp256k1Provider` | implemented |
 | `secp256r1` | `Secp256r1Provider` | implemented |
+| `ed25519` | `Ed25519Provider` | implemented |
 | `ml-dsa-65` | `MlDsa65Provider` | implemented |
 | `secp256k1+ml-dsa-65` | `HybridProvider` of `Secp256k1Provider` and `MlDsa65Provider` | implemented |
 
@@ -218,6 +219,27 @@ derived by SLIP-0010 for P-256.
 
 Signing is done by `@noble/curves`. Verifying is done by `node:crypto` after the provider's own checks (the one
 written form, a strict DER signature, low-S, a compressed key that is a point on the curve).
+
+### ed25519
+
+EdDSA on Curve25519, the pure variant of RFC 8032: the data is signed as it is, with no hash before. The public
+key is the RFC 8032 encoding, 32 bytes, 52 Base32 characters; the signature is the RFC 8032 encoding, 64 bytes,
+103 Base32 characters; the secret is the 32-byte seed of RFC 8032, 52 Base32 characters, and the expanded
+private key is rebuilt from it and never kept. As key strings the public key and the secret have 77 characters
+each; the kind tells them apart, and the first character shows it. From a wallet's seed the secret is the
+private key at `m/44'/<coin type>'/<account>'/0'/<index>'`, derived by SLIP-0010 for ed25519; the path is
+hardened at every level, because ed25519 has no other derivation.
+
+Signing is deterministic: two signatures of the same data with the same key are equal. The scheme takes no
+context and ignores the options of `sign` and `verify`.
+
+Signing and verifying are done by Node's built-in `node:crypto` after the provider's own checks: the one
+written form and the lengths of the key and of the signature; a key that is the one encoding of a point on the
+curve and is not of small order; a signature whose `R` is the one encoding of a point on the curve and whose
+`S` is below the order of the group. A key or a signature that fails one of them is refused. The points are
+read by `@noble/curves`. The signature is then verified with the equation of RFC 8032 that is not multiplied by
+the cofactor, `S·B = R + k·A`, as OpenSSL does. Every verifier of the system is this provider, so a signature
+has one answer on every machine; another verifier has to use the same equation and the same checks.
 
 ### ml-dsa-65
 
@@ -301,7 +323,7 @@ src/
   factory.ts            the table of providers and the lookup by scheme name
   provider.ts           SchemeProvider, the abstract class every provider extends
   encoding.ts           bytes and their written forms: strict Base32, lower-case hex and Base64, UTF-8 text
-  derivation.ts         the private key at a derivation path of a wallet's seed: BIP32 for secp256k1, SLIP-0010 for P-256
+  derivation.ts         the private key at a derivation path of a wallet's seed: BIP32 for secp256k1, SLIP-0010 for P-256 and for ed25519
   keyforms/             a key as the one string a person handles: scheme, key and checksum in Base32
     index.ts            encodePublicKey, decodePublicKey, encodeSecret, decodeSecret, and the choice of the form
     keyform.ts          KeyForm, the abstract class every form extends: the fields every key string has
@@ -311,6 +333,7 @@ src/
     ecdsa.ts            EcdsaProvider, the base class of the ECDSA providers
     secp256k1.ts        Secp256k1Provider
     secp256r1.ts        Secp256r1Provider
+    ed25519.ts          Ed25519Provider
     mldsa.ts            MlDsaProvider, the base class of the ML-DSA parameter sets
     mldsa65.ts          MlDsa65Provider
     hybrid.ts           HybridProvider
@@ -318,6 +341,7 @@ tests/
   factory.test.ts
   secp256k1.test.ts     key vectors; the bip32 library, tiny-secp256k1 and @noble/curves as second implementations
   secp256r1.test.ts     SLIP-0010 vectors; node:crypto as second implementation
+  ed25519.test.ts       RFC 8032 and SLIP-0010 vectors; @noble/curves in its strict mode as second implementation
   mldsa65.test.ts       key vectors; @noble/post-quantum and the bip32 library as second implementations
   hybrid.test.ts        secp256k1+ml-dsa-65: key vectors and signature cases; tiny-secp256k1 and @noble/post-quantum as second implementations; a caller written for any scheme
   keystring.test.ts     the key strings: round trips, and what is refused
