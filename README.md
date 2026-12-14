@@ -145,6 +145,7 @@ does not use:
 | `ed25519` | `Ed25519Provider` | implemented |
 | `ml-dsa-65` | `MlDsa65Provider` | implemented |
 | `secp256k1+ml-dsa-65` | `HybridProvider` of `Secp256k1Provider` and `MlDsa65Provider` | implemented |
+| `ed25519+ml-dsa-65` | `HybridProvider` of `Ed25519Provider` and `MlDsa65Provider` | implemented |
 
 ## Written forms
 
@@ -314,6 +315,47 @@ checksum they hold the same fields as the secret above, for the two public keys 
 Reading refuses a count or a length that is not the scheme's, the entries in another order, and bytes left over
 after the last entry. The public key string has 3,226 characters and the secret string 152.
 
+### ed25519+ml-dsa-65
+
+The hybrid of `ed25519` and `ml-dsa-65`: both sign the same data, and both signatures must verify. One valid
+signature is not enough, so an attacker has to break both algorithms. It is the provider class of
+`secp256k1+ml-dsa-65` with other parts.
+
+| Value | Shape | Content |
+|---|---|---|
+| public key | a list of two entries | the Ed25519 key, 32 bytes, 52 characters; then the ML-DSA-65 key, 1,952 bytes, 3,124 characters |
+| signature | a list of two entries | the Ed25519 signature, 64 bytes, 103 characters; then the ML-DSA-65 signature, 3,309 bytes, 5,295 characters |
+| secret | one text, 111 characters | the two secrets as fields, in Base32 |
+
+Every entry of the public key and of the signature is what the single scheme writes, under the rules of that
+scheme, and the order is fixed: a key or a signature with an entry missing, one too many or the two in the
+other order is refused. The rules of `ed25519` hold for the first entry: a key of small order, another encoding
+of a point and a signature whose `S` is not below the order of the group are refused.
+
+The secret is one text of 69 bytes, with the fields of the secret of `secp256k1+ml-dsa-65`: the entry count `2`,
+the length `32` and the Ed25519 seed, the length `32` and the ML-DSA-65 seed.
+
+The context the caller gives goes to the ML-DSA part; the Ed25519 part takes none. So of two signatures of the
+same data with the same key the Ed25519 entries are equal and the ML-DSA entries differ. From a wallet's seed
+each part derives its own secret from the same coin type, account and index: Ed25519 at
+`m/44'/<coin type>'/<account>'/0'/<index>'` by SLIP-0010 for ed25519, and ML-DSA at
+`m/44'/<coin type>'/<account>'/1'/<index>'`. `publicKeyBytes` gives the two public keys joined, Ed25519 first,
+1,984 bytes.
+
+```typescript
+import { getCrypto, SCHEME_ED25519_MLDSA65 } from 'streembit-bc-crypto';
+
+const scheme = getCrypto(SCHEME_ED25519_MLDSA65);
+const pair = scheme.createKeyPair();                         // { keysecret, publickey: [.., ..], scheme }
+const options = { context: new TextEncoder().encode('my application') };
+const signature = await scheme.sign(data, pair, options);    // { scheme, signature: [.., ..] }
+const valid = scheme.verify(data, signature, pair, options); // true
+```
+
+The key strings are in the entries form, format version 2, with the fields of the key strings of
+`secp256k1+ml-dsa-65`: the entry count `2`, then the two public keys with the lengths `32` and `1952`, or the
+two secrets with the lengths `32` and `32`. The public key string has 3,221 characters and the secret string 149.
+
 ## Structure
 
 ```
@@ -344,6 +386,7 @@ tests/
   ed25519.test.ts       RFC 8032 and SLIP-0010 vectors; @noble/curves in its strict mode as second implementation
   mldsa65.test.ts       key vectors; @noble/post-quantum and the bip32 library as second implementations
   hybrid.test.ts        secp256k1+ml-dsa-65: key vectors and signature cases; tiny-secp256k1 and @noble/post-quantum as second implementations; a caller written for any scheme
+  hybrid-ed25519-mldsa65.test.ts   ed25519+ml-dsa-65: key vectors and signature cases; @noble/curves in its strict mode and @noble/post-quantum as second implementations
   keystring.test.ts     the key strings: round trips, and what is refused
 ```
 
