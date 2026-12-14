@@ -1,6 +1,6 @@
 {
   "name": "streembit-bc-crypto",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Streembit Blockchain crypto: the signature schemes behind one factory",
   "license": "MIT",
   "repository": {
