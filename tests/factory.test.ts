@@ -65,7 +65,7 @@ describe('scheme factory', () => {
 
     it('refuses a scheme name it does not implement', () => {
         // listed names without a provider in the table
-        for (const scheme of [SCHEME_MLDSA87, SCHEME_SECP256K1_MLDSA87]) {
+        for (const scheme of [SCHEME_MLDSA87, SCHEME_SECP256K1_MLDSA87] as const) {
             assert.throws(() => getCrypto(scheme), new RegExp(`The signature scheme ${scheme.replace('+', '\\+')} is not implemented`));
         }
         // a name that is not a scheme name at all, and the name of a property every object has
